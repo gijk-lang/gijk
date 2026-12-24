@@ -1,0 +1,26 @@
+foreach(name arena interner source diag messages)
+  add_executable(test_${name} test_${name}.cpp)
+  target_link_libraries(test_${name} PRIVATE gijk_core)
+  target_compile_definitions(test_${name} PRIVATE GIJK_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+  add_test(NAME ${name} COMMAND test_${name})
+endforeach()
+
+# SPEC.md must stay readable by the reference parser.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+  add_test(NAME spec_parses COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/gijk_parse.py
+                                    --md ${CMAKE_SOURCE_DIR}/SPEC.md)
+endif()
+
+# An unknown message code must not compile.
+if(NOT MSVC)
+  set(syntax_only ${CMAKE_CXX_COMPILER} -std=c++20 -fsyntax-only -I${CMAKE_SOURCE_DIR}/src)
+  if(CMAKE_OSX_SYSROOT)
+    list(APPEND syntax_only -isysroot ${CMAKE_OSX_SYSROOT})
+  endif()
+  add_test(NAME unknown_code_rejected
+           COMMAND ${syntax_only} ${CMAKE_CURRENT_SOURCE_DIR}/reject/unknown_code.cpp)
+  add_test(NAME known_code_accepted
+           COMMAND ${syntax_only} -DKNOWN_CODE ${CMAKE_CURRENT_SOURCE_DIR}/reject/unknown_code.cpp)
+  set_tests_properties(unknown_code_rejected PROPERTIES WILL_FAIL TRUE)
+endif()

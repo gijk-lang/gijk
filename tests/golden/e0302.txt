@@ -1,0 +1,10 @@
+error[E0302]: `s` may be stored in `names`, which lives longer
+  --> src/main.gijk:9:31
+   |
+ 5 |     region outer:
+   |            ----- note: `names` lives in region `outer`
+ 7 |         region r:
+   |                - note: `s` lives in region `r`, which ends first
+ 9 |             keep(inout names, s)
+   |                               ^ this value would be freed while `names` still holds it
+   = help: build it in the longer region: `format("user {7}") using outer`
