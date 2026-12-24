@@ -1,69 +1,169 @@
-# Gijk Language Specification (SPEC v0.2 + v0.3.1 Hardware Reservations)
+# Gijk Language Specification: SPEC v0.4.1
 
-## 1. Lexical & Block Structure
-- **File Extension:** `*.gijk` | **Manifest:** `gijk.toml`
-- **Comments:** Line `// ...` and nested block `/* ... */`.
-- **Dual-Block Delimiters:** Blocks open with `{` and close with `}`, OR open with `:` followed by an indented newline (`Indent`) and close on `Dedent`. Mixing `:` and `{ }` in the same block is a syntax error.
-- **Entry Point:** Every executable program defines `pub fn main()`. Top-level files contain declarations only.
+This file is Part 3 of the Gijk Master Plan v9.1 (24 December 2026). If the two ever differ, the plan wins.
 
-## 2. Primitive & Safety Types
-- **Numerics:** `i8`, `i16`, `i32`, `i64`, `isize`, `u8`, `u16`, `u32`, `u64`, `usize`, `f32`, `f64`, `bool`, `void`, `str`
-- **C Interop:** `rawptr`, `c_str`, `c_int`
-- **SIMD:** `vec<N, T>`
-- **Second-Class Borrows:** `view T`, `inout T`, slices `[T]`
-- **Handles, Optionals & Errors:** `Handle<T, r>`, unboxed `?T`, error union `T ! E`
+## 3.1 Grammar
 
-## 3. Keywords & Attributes
-- **Core Keywords:** `fn`, `struct`, `enum`, `union`, `contract`, `let`, `var`, `region`, `using`, `view`, `inout`, `parallel`, `comptime`, `return`, `if`, `else`, `match`, `for`, `in`, `while`, `try`, `catch`, `null`, `true`, `false`, `extern`, `import`, `pub`
-- **Reserved Hardware Keywords (v0.3.1):** `asm`
-- **Core Attributes:** `@baremetal`, `@unique`, `@export_c`, `@export_js`, `@ffi_safe`, `@c_import("...")`, `@packed`, `@align(N)`
-- **Reserved Hardware Attributes (v0.3.1):** `@naked`, `@interrupt`, `@pinned`, `@constant_time`, `@reg("...")`, `@receipt(...)`, `@superopt(...)`
+This grammar is complete. `tools/gijk_parse.py` implements it, and every code block in this document parses with it.
 
-## 4. The 5 Compile-Time Escape Rules
-1. **Non-Storable Reference Rule:** Structs, unions, and collections cannot store `view` or `inout` fields.
-2. **Outward Depth Rule:** Values, slices, or handles bound to a region at depth `D_src` cannot escape to `D_dst < D_src`.
-3. **Exclusive Law of Aliasing:** At any call site, if an argument is `inout x`, no other argument may overlap with root variable `x` (`noalias` guarantee).
-4. **Freeze-on-Borrow Rule:** While `x` is borrowed (or any `Handle<T, r>` is active), `x` (or `region r`) cannot be reassigned, moved, or `.reset()`.
-5. **Region-Bound Handle Rule:** `Handle<T, r>` inherits lexical depth `D(r)` and cannot outlive `region r`.
+```text
+Program      := { ImportDecl | TopDecl }
+ImportDecl   := "import" Path NL
+TopDecl      := { Attribute } [ "pub" ] ( FnDecl | StructDecl | EnumDecl | ContractDecl | ExternDecl | LetDecl )
+Attribute    := "@" Ident [ "(" [ Args ] ")" ] [ NL ]
 
-## 5. Core EBNF Grammar
-```ebnf
-Program         := { TopDecl } ;
-TopDecl         := [ "pub" ] { Attribute } ( FnDecl | StructDecl | EnumDecl | ContractDecl | ExternDecl | ImportDecl ) ;
-Attribute       := "@" Ident [ "(" ExprList ")" ] ;
-ImportDecl      := "import" Ident { "." Ident } ;
+FnDecl       := [ "comptime" ] FnSig Block
+FnSig        := "fn" Ident [ Generics ] "(" [ Params ] ")" [ "->" Type ]
+                [ "from" Ident { "," Ident } ] [ "with" Path { "," Path } ]
+Params       := Param { "," Param }            Param := [ "comptime" ] Ident [ ":" Type ]
+Generics     := "<" GParam { "," GParam } ">"  GParam := Ident [ ":" Path { "+" Path } ] | "comptime" Ident ":" Type
+StructDecl   := "struct" Ident [ Generics ] BlockOf( Field | [ "pub" ] FnDecl )
+Field        := [ "pub" ] Ident ":" Type [ "=" Expr ] NL
+EnumDecl     := "enum" Ident [ Generics ] BlockOf( Ident [ "(" Ident ":" Type { "," Ident ":" Type } ")" ] NL )
+ContractDecl := "contract" Ident [ Generics ] BlockOf( FnSig NL )
+ExternDecl   := "extern" String ( FnSig NL | FnSig Block | BlockOf( FnSig NL ) )
+LetDecl      := "let" Ident [ ":" Type ] "=" Expr NL            // a constant, computed at compile time
 
-StructDecl      := "struct" Ident [ GenericParams ] BlockStart { FieldDecl } BlockEnd ;
-FieldDecl       := Ident ":" Type [ "=" Expr ] ;
-ContractDecl    := "contract" Ident "<" Ident ">" BlockStart { FnSig } BlockEnd ;
+Type         := [ "?" ] BaseType [ "!" Type ]
+BaseType     := ( "view" | "inout" ) BaseType | "any" Path | "[" Type [ ";" Expr ] "]" | "(" Type { "," Type } ")"
+              | "fn" "(" [ Type { "," Type } ] ")" [ "->" Type ] [ "with" Path { "," Path } ] | Path [ TypeArgs ]
+TypeArgs     := "<" ( Type | Number ) { "," ( Type | Number ) } ">"
 
-ExternDecl      := "extern" StringLit ( FnSig | BlockStart { FnSig } BlockEnd ) ;
-FnDecl          := [ "comptime" ] FnSig Block ;
-FnSig           := "fn" Ident [ GenericParams ] "(" [ ParamList ] ")" [ "->" Type ] [ "!" EffectList ] ;
-ParamList       := Param { "," Param } ;
-Param           := [ "comptime" ] Ident [ ":" [ "view" | "inout" ] Type ] ;
-EffectList      := Ident { "," Ident } ;
+Block        := BlockOf( Stmt )
+BlockOf(x)   := ":" NL INDENT x { x } DEDENT  |  "{" x { x } "}"
 
-Type            := [ "?" ] BaseType [ "!" Type ] ;
-BaseType        := Ident [ "<" TypeArgList ">" ] | "[" Type "]" | "view" Type | "inout" Type ;
+Stmt         := ( "let" | "var" ) Names [ ":" Type ] [ "=" Expr ] NL
+              | "region" Ident Block
+              | "parallel" Block  |  "parallel" "for" Names "in" Expr Block
+              | "if" Expr Block { "else" "if" Expr Block } [ "else" Block ]
+              | "while" Expr Block  |  "for" Names "in" Expr Block  |  Match
+              | "return" [ Expr ] NL  |  "break" NL  |  "continue" NL
+              | Expr [ AssignOp Expr ] NL
+Names        := Ident | "(" Ident { "," Ident } ")"
+Match        := "match" Expr BlockOf( Pattern { "," Pattern } [ "if" Expr ] ( "->" Expr NL | Block ) )
+Pattern      := "_" | Number | String | "true" | "false" | "none" | Path [ "(" Ident { "," Ident } ")" ]
 
-Block           := BlockStart { Stmt } BlockEnd ;
-BlockStart      := "{" | ( ":" Newline Indent ) ;
-BlockEnd        := "}" | Dedent ;
+Expr         := Or [ "using" Or ] { "??" ( Or | Jump ) | "catch" [ "|" Ident "|" ] ( Expr | Block ) } [ "using" Or ]
+Jump         := "return" [ Expr ] | "break" | "continue"
+  binary, loosest first:  or · and · == != < <= > >= (never chained) · | · ^ · & · << >> · .. · + - +% -% · * / % *%
+Unary        := ( "-" | "not" | "~" | "try" | "view" | "inout" | "comptime" ) Unary | Postfix
+Postfix      := Primary { TypeArgs | "(" [ Args ] ")" | "[" Index "]" | "." Ident | ".{" [ Inits ] "}" }
+Index        := Expr | [ Expr ] ".." [ Expr ]
+Primary      := Literal | Ident | "(" Args ")" | "[" [ Args ] "]" | ".{" [ Inits ] "}" | Closure | Match
+Closure      := "|" [ Params ] "|" ( Expr | Block )
+Args         := [ Ident "=" ] Expr { "," [ Ident "=" ] Expr }      Inits := Ident ":" Expr { "," Ident ":" Expr }
+```
 
-Stmt            := VarDecl | RegionStmt | ParallelStmt | IfStmt | MatchStmt | ForStmt | WhileStmt | ReturnStmt | AssignOrExpr ;
-VarDecl         := [ "@unique" ] ( "let" | "var" ) Ident [ ":" Type ] "=" Expr ;
-RegionStmt      := "region" Ident Block ;
-ParallelStmt    := "parallel" Block ;
-ReturnStmt      := "return" [ Expr ] ;
-IfStmt          := "if" Expr Block [ "else" ( IfStmt | Block ) ] ;
-ForStmt         := "for" Ident "in" Expr Block ;
+**Reserved words (35):** `fn struct enum contract let var region using view inout parallel comptime return if else match for in while break continue try catch and or not extern import pub from with any true false none`
 
-Expr            := BinaryExpr [ "using" Expr ] [ "??" Expr ] ;
-PostfixExpr     := Primary { CallSuffix | IndexOrSlice | FieldAccess } ;
-IndexOrSlice    := "[" Expr [ ".." Expr ] "]" ;
-StructLit       := [ Ident ] ".{" [ FieldInitList ] "}" | Ident "{" [ FieldInitList ] "}" ;
-CallArg         := [ "view" | "inout" ] Expr ;
-ClosureExpr     := "|" [ ParamList ] "|" ( Expr | Block ) ;
-InterpString    := '"' { Char | "{" Expr "}" } '"' ;
+## 3.2 Lexical rules that keep the grammar simple
+
+- A newline ends a statement, unless a `(` or `[` is open, the line ends with an operator or comma, or the next line starts with `.`.
+- `:` blocks use spaces, never tabs. Inside `( )`, `[ ]` or `{ }`, only `{ }` blocks are allowed. One file uses one style; `gijk fmt` writes `:` blocks.
+- `<` with no space before it opens type arguments: `List<f32>`. A comparison has spaces: `a < b`. This removes C++'s template ambiguity.
+- `{expr}` inside `"..."` inserts a value, `{{` and `}}` are plain braces, and `r"..."` is raw text.
+- Enum cases start with a capital letter, and names bound by a pattern start with a small one. The compiler enforces this, so a typo in a case name is an error.
+- Comments are `// line` and nested `/* block */`.
+
+## 3.3 Attributes
+
+| Group | Attributes |
+| :--- | :--- |
+| Boundary | `@export_c`, `@export_js`, `@c_import("header.h")`, `@c_import("header.h", sandbox = "name")`, `@ffi_safe`, `@trusted` |
+| Layout | `@packed`, `@align(N)` |
+| Limits | `@without(effects)`, `@baremetal` |
+| Hardware | `@entry(stack = N)`, `@interrupt`, `@cpu("name")`, `@constant_time`, `@receipt(...)` |
+
+An unknown attribute is an error. A package cannot define new ones.
+
+## 3.4 Types
+
+| Kind | Types |
+| :--- | :--- |
+| Numbers | `i8` to `i64`, `isize`, `u8` to `u64`, `usize`, `f32`, `f64` |
+| Other plain types | `bool`, `void`, `vec<N, T>`, `[T; N]`, tuples, `Handle<T>` |
+| Text | `str` is a borrowed UTF-8 view. `String` owns its text. A literal becomes a `String` without allocating. |
+| Borrowed | `view T`, `inout T`, slices `view [T]` and `inout [T]` |
+| Containers | `List<T>`, `Map<K, V>`, `Set<T>`, `Pool<T>`, `Region`, `StackRegion<N>` |
+| Optional and error | `?T`, `T ! E` |
+| Run-time dispatch | `any Contract` |
+| C only | `rawptr`, `c_int`, `c_str`; for sandboxed libraries `Sandbox`, `BoxPtr`, `Unchecked<T>` from `std.sandbox` |
+
+## 3.5 Core library contracts
+
+```gijk
+pub contract Eq<T>:
+    fn eq(self: view T, other: view T) -> bool
+
+pub contract Hash<T>:
+    fn hash(self: view T, h: inout Hasher)
+
+pub contract Ord<T>:
+    fn cmp(self: view T, other: view T) -> Ordering
+
+pub contract Drop<T>:
+    fn drop(self: inout T)
+```
+
+| Type | Methods | Behaviour |
+| :--- | :--- | :--- |
+| all containers | `new()`, `with_capacity(n)`, `len`, `clear()`, `copy()` | Heap by default, `using r` for a region. Capacity doubles. |
+| `List<T>` | `append`, `try_append`, `pop -> ?T`, `get(i) -> ?view T`, `xs[i]`, `xs[a..b]`, `split_at(i)` | `xs[i]` stops on a bad index; `get` returns `none` |
+| `Map<K, V>` | `insert -> ?V`, `try_insert`, `get -> ?view V`, `get_mut -> ?inout V`, `add(key, n)`, `remove -> ?V`, `contains` | `add` starts a missing number at 0 and copies the key only when it is new. Open addressing, no order, seeded SipHash-1-3 against hash flooding. `Map<K, V, FastHash>` for trusted keys. |
+| `String` | `push`, `try_push`, `as_str`, `lines`, `split`, `contains`, `trim` | Always valid UTF-8; `len` counts bytes |
+| `Pool<T>` | `insert -> Handle<T>`, `get(h) -> ?view T`, `get_mut(h) -> ?inout T`, `remove(h) -> ?T` | Generations start at 1; 0 means `none` |
+
+`f32` and `f64` have no `Eq` or `Hash`, so they cannot be map keys. Every method that returns a borrow or an item ends with `from self`. In a bump region, growing leaves the old buffer in place until the region is reset.
+
+## 3.6 Reference program (`examples/showcase.gijk`)
+
+```gijk
+import std.io
+import std.json
+
+pub struct Order:
+    id: u64
+    customer: String
+    cents: i64
+
+pub enum LoadError:
+    Missing(path: String)
+    BadJson(line: u32)
+
+// Types of a private function come from its calls in this file.
+fn big_spenders(orders, limit):
+    return orders.filter(|o| o.cents > limit).map(|o| o.customer.copy()).collect()
+
+fn load(path: str) -> List<Order> ! LoadError with IO.File, Alloc:
+    let text = io.read_file(path) catch {
+        return LoadError.Missing(path.copy())
+    }
+    return json.parse<List<Order>>(text) catch |e| {
+        return LoadError.BadJson(e.line)
+    }
+
+// Borrowing from an argument is written once, in the signature.
+pub fn cheapest(orders: view List<Order>) -> ?view Order from orders:
+    var best: ?usize = none
+    for i in 0..orders.len:
+        if best == none or orders[i].cents < orders[best ?? 0].cents:
+            best = i
+    let index = best ?? return none
+    return view orders[index]
+
+pub fn main() -> void ! LoadError:
+    let orders = try load("orders.json")
+    for name in big_spenders(orders, 10_000):
+        print("{name}")
+    match cheapest(orders):
+        none -> print("no orders")
+        order -> print("cheapest: {order.customer} at {order.cents}")
+
+// The same loop with a promise about its machine code.
+@receipt(simd_width = 256)
+pub fn scale(samples: inout [f32], gain: f32) {
+    for i in 0..samples.len {
+        samples[i] *= gain
+    }
+}
 ```
