@@ -1,0 +1,10 @@
+fn keep(names: inout List<String>, s: String):
+    names.append(s)
+
+pub fn main():
+    region outer:
+        var names = List<String>.new() using outer
+        region r:
+            let s = format("user {7}") using r
+            keep(inout names, s)
+        print(names[0])
