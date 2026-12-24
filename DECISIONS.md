@@ -20,10 +20,14 @@ Choices that the Gijk Master Plan v9.1 did not settle. The plan wins where they 
 | Tests use a small header, `tests/check.hpp`, instead of a test library. | Nothing to download, on three systems. |
 | `GIJK_ENABLE_LIBCLANG=ON` stops with a message until step 4.2. | An option that silently does nothing would mislead. |
 
-## Open questions
+## For step 1.2: one block style per file
 
-- **One style per file (needed for step 1.2).** SPEC 3.2 says "One file uses one style", and step 1.2 reports mixed block
-  styles. But the reference program in SPEC 3.6 writes `scale` with `{ }` in a file of `:` blocks, so it would be rejected.
+SPEC 3.2 says "One file uses one style", and step 1.2 reports mixed block styles. The reference program in SPEC 3.6 breaks
+this: `scale` uses `{ }` in a file of `:` blocks.
+
+Choice: mixing styles in one file is an error. `{ }` after `catch` and in closures stays allowed in a `:` file. Step 1.2
+rewrites `scale` in SPEC 3.6 with `:`. Claude made this choice, and the maintainer has not confirmed it yet. The other
+option is one style per function.
 
 ## Later
 
