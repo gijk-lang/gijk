@@ -26,8 +26,8 @@ SPEC 3.2 says "One file uses one style", and step 1.2 reports mixed block styles
 this: `scale` uses `{ }` in a file of `:` blocks.
 
 Choice: mixing styles in one file is an error. `{ }` after `catch` and in closures stays allowed in a `:` file. Step 1.2
-rewrites `scale` in SPEC 3.6 with `:`. Claude made this choice, and the maintainer has not confirmed it yet. The other
-option is one style per function.
+rewrites `scale` in SPEC 3.6 with `:`. The maintainer left this choice to Claude on 24 December 2026. The option not taken
+was one style per function.
 
 ## Later
 
