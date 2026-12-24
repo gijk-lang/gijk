@@ -1,0 +1,4 @@
+# Same bytes on every system, so golden files and byte offsets match on Windows too.
+* text=auto eol=lf
+*.pdf binary
+*.png binary
