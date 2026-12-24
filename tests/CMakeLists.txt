@@ -1,6 +1,6 @@
-foreach(name arena interner source diag messages)
+foreach(name arena interner source diag messages lexer)
   add_executable(test_${name} test_${name}.cpp)
-  target_link_libraries(test_${name} PRIVATE gijk_core)
+  target_link_libraries(test_${name} PRIVATE gijk_frontend)
   target_compile_definitions(test_${name} PRIVATE GIJK_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   add_test(NAME ${name} COMMAND test_${name})
 endforeach()
