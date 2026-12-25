@@ -1,0 +1,16 @@
+null-items: stopped: `sum` got a null pointer for `items` --> shop.gijk:64
+null-text: stopped: `first_word` got a null pointer for `text` --> shop.gijk:101
+null-pointer: stopped: `swap` got a null pointer for `p` --> shop.gijk:91
+null-result: stopped: `price` got a null pointer for `result` --> shop.gijk:150
+null-result-len: stopped: `first_word` got a null pointer for `result_len` --> shop.gijk:101
+not-aligned: stopped: `sum` got an address for `items` that does not suit its type --> shop.gijk:64
+too-many: stopped: `sum` got more items for `items` than fit in memory --> shop.gijk:64
+not-utf8: stopped: `greet` got bytes for `name` that are not UTF-8 --> shop.gijk:119
+two-changed: stopped: `share` got the same memory for `to` and `rest`, and it changes `to` --> shop.gijk:72
+changed-and-read: stopped: `share` got the same memory for `to` and `items`, and it changes `to` --> shop.gijk:72
+no-such-color: stopped: `next` got a value for `c` that its type does not have --> shop.gijk:48
+no-such-color-inside: stopped: `paint` got a value for `shapes` that its type does not have --> shop.gijk:78
+no-such-bool: stopped: `filled` got a value for `shapes` that its type does not have --> shop.gijk:83
+in-gijk: stopped: the range is 5..4, but it cannot go backwards --> shop.gijk:116
+hook: the hook got: `swap` got a null pointer for `p` (shop.gijk:91)
+hook-taken-back: stopped: `swap` got a null pointer for `p` --> shop.gijk:91

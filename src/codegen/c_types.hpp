@@ -43,6 +43,7 @@ public:
     std::string name_of(TypeId t); // for use inside other names: "i64", "List_i64"
     std::string field_name(SymId name) const { return safe_name(names_.text(name)); }
     std::string case_name(TypeId owner, std::uint32_t index); // the constant that says which case it is
+    std::string tag(TypeId t, const std::string& place) const; // the case of an enum value
 
     bool is_pointer(TypeId t) const; // is a view or inout a C pointer? Slices are not
     bool needs_drop(TypeId t) { return !program_.is_copy(t); }
@@ -54,12 +55,20 @@ public:
     std::string drop(TypeId t, const std::string& place);
     std::string copy(TypeId t, const std::string& place, const std::string& region, const std::string& here);
     std::string show(TypeId t, const std::string& to, const std::string& place, const std::string& here, bool inside);
+    // For values that C code made. `valid` gives a condition; only for types that can be invalid.
+    bool can_be_invalid(TypeId t);
+    std::string valid(TypeId t, const std::string& place);
     std::string failed_allocation(TypeId result); // an AllocError as a result
 
     // The user's `fn drop`, given by the emitter: the C name for a struct type.
     virtual std::string user_drop(TypeId owner) = 0;
 
     std::string definitions();
+    // For a library. These types, and the types inside them, belong into its header.
+    void put_in_header(TypeId t);
+    // Only the names of the cases of an enum with values. They are the error numbers that C gets.
+    void put_cases_in_header(TypeId t) { header_cases_.insert(t); use(t); }
+    const std::string& header_types() const { return header_types_; } // after definitions()
     const std::string& helper_prototypes() const { return prototypes_; }
     const std::string& helpers() const { return helpers_; }
 
@@ -79,6 +88,7 @@ private:
     void use(TypeId t);
     void define(TypeId t);
     std::string struct_name(TypeId t);
+    std::string enum_definition(TypeId t, const std::string& name);
     std::string body(TypeId t, std::string_view what, const std::string& name, std::string& signature);
 
     std::map<std::string, std::string> globals_;
@@ -86,8 +96,9 @@ private:
     std::vector<TypeId> used_;
     std::set<TypeId> seen_;
     std::set<TypeId> defined_;
+    std::set<TypeId> in_header_, header_cases_;
     std::set<std::string> written_;
-    std::string forwards_, definitions_, entries_, functions_;
+    std::string forwards_, own_types_, header_types_, entries_, functions_;
     std::string prototypes_, helpers_;
 };
 

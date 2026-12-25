@@ -92,6 +92,10 @@ void rule_1_views_are_not_stored() {
 void rule_2_values_stay_in_their_region() {
     const std::string head = "fn f(c: bool):";
     REJECTED("E0302", "var xs = List<String>.new()\nregion r:\n    xs.append(\"a{1}\" using r)", head);
+    // A number of the caller can change on one path only.
+    ACCEPTED("if n > 2:\n    n = 1\nfor i in 0..3:\n    n += i", "fn g(n: inout i64):");
+    ACCEPTED("if n > 2:\n    n = 1\nh(inout xs, inout n)", "fn h(xs: inout List<String>, n: inout i64):\n    n += 1\nfn g(xs: inout List<String>, n: inout i64):");
+    REJECTED("E0302", "let mine = List<String>.new() using r\nif n > 2:\n    xs = mine", "fn g(xs: inout List<String>, r: inout Region, n: i64):");
     REJECTED("E0302", "var xs = List<String>.new()\nregion r:\n    keep(inout xs, \"a{1}\" using r)", head);
     ACCEPTED("region r:\n    var xs = List<String>.new() using r\n    xs.append(\"a{1}\" using r)\n    xs.append(\"b{1}\")\n    print(xs.len)", head);
     ACCEPTED("region a:\n    let s = \"a{1}\" using a\n    region b:\n        var xs = List<String>.new() using b\n        xs.append(s)\n        print(xs.len)", head);

@@ -2,7 +2,7 @@
 
 What works now. Updated after every step of the Gijk Master Plan v9.1.
 
-**Current step:** Phase 3 is done; next is Phase 4. Gates 1, 2 and 3 passed on 25 December 2026. For Gate 3, the test programs ran
+**Current step:** Phase 4. Step 4.1 is done. Gates 1, 2 and 3 passed on 25 December 2026. For Gate 3, the test programs ran
 with the memory sanitizer on Linux, macOS and Windows. The 100,000 generated programs ran on one Linux machine, because CI has no
 Lean; CI repeats the comparison with 150 of them on every system.
 
@@ -51,6 +51,12 @@ Lean; CI repeats the comparison with 150 of them on every system.
 - `Error`: a general error type that takes in every other error, for `main` and scripts.
 - A function that calls itself without end stops the program with a message and the line of a function in the circle.
 - `tests/run/`: 52 programs with their output. Each one is compiled with clang and gcc, at `-O0` with sanitizers and at `-O3`.
+- `gijk build --lib file.gijk`: a header, the C code, a static and a shared library from the functions with `@export_c`. The
+  header works as C99 and as C++11. Every function checks its arguments first: null pointers, addresses, lengths, UTF-8, `bool`
+  and enum values, and memory that an `inout` argument shares with another one. A type without a form in C is an error with a
+  suggestion (E0330 to E0335). `docs/c-library.md` explains it, and the tests follow that page.
+- `tests/library/`: one library with every form of argument and result, used from C and C++, static and shared, with and
+  without sanitizers. 16 broken rules must each stop the program with the right message.
 - `docs/first-hour.md`: the first page for new users. The tests run its programs and compare what it shows.
 - `bench/parse.cpp`: measures lexing plus parsing of 100,000 generated lines on one core. Release builds took 30 to 52 ms
   (medians) on a shared cloud machine, an Intel Xeon at 2.3 GHz, with gcc 13 and clang 18 on 25 December 2026. The gate of

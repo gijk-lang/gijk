@@ -138,6 +138,7 @@ struct FnDecl {
     enum class State : std::uint8_t { New, Busy, Done } state = State::New;
     std::vector<Local> locals; // the parameters first
     std::vector<std::uint32_t> from; // parameters after `from`, as they are written
+    bool export_c = false;           // @export_c
 };
 
 struct Declared {
@@ -181,6 +182,14 @@ struct Program {
     bool is_copy(TypeId t);
     // Does it look at a value of someone else? `view T`, `inout T`, `str`, and everything with one of them inside.
     bool borrows(TypeId t) const;
+    // An enum without values in its cases is only a number.
+    bool is_plain_enum(TypeId t) const {
+        t = types.shallow(t);
+        if (types.kind(t) != TypeKind::Enum) return false;
+        for (const EnumCase& c : enums[types.data(t)].cases)
+            if (!c.fields.empty()) return false;
+        return true;
+    }
     // Can `.copy()` make a second value?
     bool copies(TypeId t, unsigned depth = 0);
     // Can it be printed?

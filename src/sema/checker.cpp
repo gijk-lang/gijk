@@ -1,5 +1,6 @@
 #include "sema/checker.hpp"
 
+#include "sema/exports.hpp"
 #include "sema/literals.hpp"
 
 #include <algorithm>
@@ -974,16 +975,10 @@ private:
             if (is_bit_operator(op)) later(Later::Integer, n, a);
             return compares ? type::Bool : a;
         }
-        if (equality && (a == type::Bool || kind(a) == TypeKind::Handle || is_plain_enum(a))) return type::Bool;
+        if (equality && (a == type::Bool || kind(a) == TypeKind::Handle || program_.is_plain_enum(a))) return type::Bool;
         if (equality) diag_.report(msg("E0283"), at(n), {name(a)});
         else diag_.report(msg("E0230"), at(n), {std::string(operator_text(op)), name(a)});
         return compares ? type::Bool : type::Error;
-    }
-
-    bool is_plain_enum(TypeId t) const {
-        if (kind(t) != TypeKind::Enum) return false;
-        const auto& cases = program_.enums[types_.data(types_.shallow(t))].cases;
-        return std::all_of(cases.begin(), cases.end(), [](const EnumCase& c) { return c.fields.empty(); });
     }
 
     TypeId coalesce(NodeIdx n, TypeId hint) {
@@ -2131,6 +2126,7 @@ Program analyze(SourceManager& sources, FileId main, Interner& names, Diagnostic
     resolver.load(main);
     // Without all declarations, most messages about the code inside functions would be wrong.
     if (!diag.has_errors()) Checker(sources, names, diag, program, resolver).run(needs_main);
+    if (!diag.has_errors()) check_exports(program, names, diag);
     return program;
 }
 

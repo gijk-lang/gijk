@@ -147,6 +147,36 @@ const Rejected kRejected[] = {
     {"E0218", "| print(1 ?? 2)"},
     {"E0219", "| let a = []"},
     {"E0219", "| let a = none"},
+    {"E0330", "@export_c\npub fn f(a: String):\n    print(a)\n"},
+    {"E0330", "@export_c\npub fn f(a: view List<i64>):\n    print(a.len)\n"},
+    {"E0330", "@export_c\npub fn f(a: inout List<i64>):\n    a.clear()\n"},
+    {"E0330", "@export_c\npub fn f(a: view [String]):\n    print(a.len)\n"},
+    {"E0330", "@export_c\npub fn f(a: ?i64):\n    print(1)\n"},
+    {"E0330", "@export_c\npub fn f(a: (i64, i64)):\n    print(1)\n"},
+    {"E0330", "@export_c\npub fn f(a: [i64; 2]):\n    print(1)\n"},
+    {"E0330", "@export_c\npub fn f(a: inout Region):\n    print(1)\n"},
+    {"E0330", "@export_c\npub fn f(a: inout Handle<i64>):\n    print(1)\n"},
+    {"E0330", "@export_c\npub fn f(a: view Map<i64, i64>):\n    print(1)\n"},
+    {"E0330", "struct S:\n    a: i64\n    b: String\n@export_c\npub fn f(a: view S):\n    print(1)\n"},
+    {"E0330", "struct S:\n    a: i64\n    b: ?i64\n@export_c\npub fn f(a: S):\n    print(1)\n"},
+    {"E0330", "struct S:\n    a: i64\n    fn drop(self: inout S):\n        print(1)\n@export_c\npub fn f(a: view S):\n    print(1)\n"},
+    {"E0330", "enum E:\n    A(x: i64)\n    B\n@export_c\npub fn f(a: E):\n    print(1)\n"},
+    {"E0330", "@export_c\npub fn f() -> [i64; 2]:\n    return [1, 2]\n"},
+    {"E0330", "struct S:\n    a: i64\n@export_c\npub fn f(a: view S) -> view S:\n    return a\n"},
+    {"E0330", "@export_c\npub fn f() -> List<String>:\n    return [\"a{1}\"]\n"},
+    {"E0330", "@export_c\npub fn f() -> (i64, i64):\n    return (1, 2)\n"},
+    {"E0330", "enum E:\n    A\n@export_c\npub fn f() -> ?i64 ! E:\n    return none\n"},
+    {"E0331", "@export_c\nfn f():\n    print(1)\n", true},
+    {"E0332", "@export_c\npub fn f<T>(a: view [T]) -> usize:\n    return a.len\n"},
+    {"E0333", "@export_c\npub fn malloc(n: usize):\n    print(n)\n"},
+    {"E0333", "@export_c\npub fn class():\n    print(1)\n"},
+    {"E0333", "@export_c\npub fn my_type_t():\n    print(1)\n"},
+    {"E0333", "@export_c\npub fn _start():\n    print(1)\n"},
+    {"E0333", "@export_c\npub fn gijk_set_trap_hook():\n    print(1)\n"},
+    {"E0335", "@export_c\nstruct S:\n    a: i64\n"},
+    {"E0129", "struct S:\n    a: i64\n    @export_c\n    pub fn f(self) -> i64:\n        return self.a\n"},
+    {"E0335", "@export_c\n@export_c\npub fn f():\n    print(1)\n"},
+    {"E0335", "@export_c(1)\npub fn f():\n    print(1)\n"},
     {"E0220", "pub fn f(a):\n    print(a)\n"},
     {"E0221", "fn f(a):\n    print(a)\n"},
     {"E0222", "fn f(a):\n    print(a)\npub fn g():\n    f(true)\n    f(\"x\")\n"},
@@ -243,9 +273,9 @@ void rejected() {
     }
     CHECK_SAME(checked("fn a():\n    return\n", {}, true).codes, "E0272");
     CHECK_SAME(checked("fn main():\n    return\n", {}, true).codes, "E0273");
-    tested.insert({"E0272", "E0273", "E0208"}); // E0208: see modules()
+    tested.insert({"E0272", "E0273", "E0208", "E0334"}); // see modules()
     for (const CodeInfo& m : kMessages)
-        if (m.code.starts_with("E02") && !tested.contains(std::string(m.code))) {
+        if ((m.code.starts_with("E02") || m.code.starts_with("E033")) && !tested.contains(std::string(m.code))) {
             std::printf("no test for %.*s\n", static_cast<int>(m.code.size()), m.code.data());
             CHECK(false);
         }
@@ -267,6 +297,8 @@ void modules() {
     CHECK_SAME(codes("print(shapes.Box.new(1).h)"), "E0208");
     CHECK_SAME(codes("let b = shapes.Box.{ w: 1, h: 2 }"), "E0208");
     CHECK_SAME(codes("print(shapes.SIZES)"), "E0202");
+    // All exports of a program share the names of C.
+    CHECK_SAME(checked("import shapes\n@export_c\npub fn twice(n: i64) -> i64:\n    return n\n", {{"shapes.gijk", "@export_c\npub fn twice(n: i64) -> i64:\n    return n\n"}}).codes, "E0334");
     CHECK_SAME(checked("import tools.math\nfn f():\n    print(math.twice(2))\n", files).codes, "");
 }
 

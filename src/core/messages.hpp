@@ -1476,6 +1476,76 @@ inline constexpr std::array kMessages{
         "write the name of a parameter after `from`",
     },
 
+    // ---- The boundary to C ----
+    // $0 the type or name, $1 why, $2 what to write instead
+    CodeInfo{
+        "E0330",
+        Stage::WhenNeeded,
+        "`$0` has no form in C, so C code cannot call this function",
+        "$1",
+        {"C code can call it because of this"},
+        "$2",
+    },
+    CodeInfo{
+        "E0331",
+        Stage::WhenNeeded,
+        "a function with `@export_c` is for others, so it must be `pub`",
+        "`$0` is not `pub`",
+        {},
+        "write `pub` in front of `fn`",
+    },
+    CodeInfo{
+        "E0332",
+        Stage::WhenNeeded,
+        "`$0` works for many types, but a C function has exactly one",
+        "it has type parameters",
+        {},
+        "write a function with fixed types that calls it, and put `@export_c` on that one",
+    },
+    CodeInfo{
+        "E0333",
+        Stage::WhenNeeded,
+        "C or its library already uses the name `$0`",
+        "a program with both would call the wrong one",
+        {},
+        "choose another name, such as `$1`",
+    },
+    CodeInfo{
+        "E0334",
+        Stage::WhenNeeded,
+        "C code would see two functions with the name `$0`",
+        "C has no modules, so the names of all exports must differ",
+        {"the other one is here"},
+        "give one of them another name",
+    },
+    // $0 the attribute
+    CodeInfo{
+        "E0335",
+        Stage::WhenNeeded,
+        "`$0` belongs in front of a function",
+        "it does not fit here",
+        {},
+        "put it on a function outside of a struct",
+    },
+    CodeInfo{
+        "E0335",
+        Stage::WhenNeeded,
+        "`$0` is here twice",
+        "this one says nothing new",
+        {},
+        "remove one of them",
+        "twice",
+    },
+    CodeInfo{
+        "E0335",
+        Stage::WhenNeeded,
+        "`$0` takes no values",
+        "there is nothing to choose",
+        {},
+        "write only `$0`",
+        "values",
+    },
+
     // ---- Values that move ----
     // $0 the name, $1 its type
     CodeInfo{
@@ -1614,6 +1684,33 @@ inline constexpr std::array kMessages{
         "the program was not made: $0",
         {},
         "this is a mistake in gijk, not in your code; please report it with this file",
+    },
+    // $0 the file
+    CodeInfo{
+        "E0913",
+        Stage::WhenNeeded,
+        "`$0` has no function for C, so a library would be empty",
+        "no function in it or in its imports has `@export_c`",
+        {},
+        "put `@export_c` on the line above each `pub fn` that C code should call",
+    },
+    // $0 the names that were tried
+    CodeInfo{
+        "E0914",
+        Stage::WhenNeeded,
+        "no program that makes static libraries was found",
+        "gijk looked for $0",
+        {},
+        "it comes with the C compiler: on Ubuntu, install it with `sudo apt install binutils`",
+    },
+    // $0 the file that would be lost
+    CodeInfo{
+        "E0915",
+        Stage::FirstDay,
+        "`$0` is there already, and gijk did not make it",
+        "it would be lost, so nothing was changed",
+        {},
+        "choose another name with `-o`, or move that file away",
     },
     // $0 the file
     CodeInfo{
