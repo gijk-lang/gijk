@@ -284,7 +284,7 @@ can be given away.
 | `gijk audit file.gijk` shows the comment above each `@trusted` function as its reason. Exit code 1 when one is missing. | The plan asks for the list. The exit code lets a project keep the rule in its tests. |
 | The C code includes the real header, and checks the size and every field of its structs when it is compiled. Programs with C headers are compiled with `-fno-strict-aliasing`. | A wrong copy of a declaration must not compile. C may read Gijk values through its own types. |
 | `-lname`, `-Lfolder` and `-Ifolder` mean the same as for clang. | People who use C libraries know them. |
-| libclang is off by default. Then `@c_import` gives E0338. | The plan puts it behind `GIJK_ENABLE_LIBCLANG`. The CI machines build without it, so `tests/test_c_import.py` runs only by hand; the rules themselves are tested everywhere with a made-up header. |
+| libclang is off by default. Then `@c_import` gives E0338. | The plan puts it behind `GIJK_ENABLE_LIBCLANG`. The CI machine with Linux builds with it and runs `tests/test_c_import.py`. The rules themselves are tested everywhere with a made-up header. Rahmatulloh agreed to this on 25 December 2026. |
 
 ## Later
 
