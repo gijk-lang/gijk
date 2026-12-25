@@ -48,11 +48,14 @@ add_library(gijk_sema STATIC src/sema/types.cpp src/sema/program.cpp src/sema/li
                              src/sema/checker.cpp)
 target_link_libraries(gijk_sema PUBLIC gijk_frontend)
 
+add_library(gijk_hir STATIC src/hir/lower.cpp src/hir/moves.cpp src/hir/dump.cpp)
+target_link_libraries(gijk_hir PUBLIC gijk_sema)
+
 add_library(gijk_fmt STATIC src/fmt/printer.cpp)
 target_link_libraries(gijk_fmt PUBLIC gijk_frontend)
 
 add_executable(gijk src/cli/main.cpp)
-target_link_libraries(gijk PRIVATE gijk_fmt gijk_sema)
+target_link_libraries(gijk PRIVATE gijk_fmt gijk_hir)
 
 add_executable(bench_parse EXCLUDE_FROM_ALL bench/parse.cpp)
 target_link_libraries(bench_parse PRIVATE gijk_frontend)

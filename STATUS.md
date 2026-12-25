@@ -2,7 +2,7 @@
 
 What works now. Updated after every step of the Gijk Master Plan v9.1.
 
-**Current step:** 2.1 (Names and types), Phase 2. Gate 1 passed on 25 December 2026.
+**Current step:** 2.2 (Typed HIR, moves and drop), Phase 2. Gate 1 passed on 25 December 2026.
 
 ## Works
 
@@ -25,6 +25,9 @@ What works now. Updated after every step of the Gijk Master Plan v9.1.
 - `src/sema/`: modules and imports, declarations in any order, types of locals and of private functions from their use, `?T`
   with smart casts, `T ! E` with `try`, `catch` and `??`, `match` that covers every value, generic functions and structs, and
   constants. It reports 94 kinds of mistakes (E0201 to E0299). A type error shows where the needed type comes from.
+- `src/hir/`: the program in small steps, with every move, copy, drop, index check and overflow check written down.
+  `gijk check --dump-hir file.gijk` shows it. Using a value after it moved, a value that is not set on every path, and
+  taking a part out of a value are errors (E0310 to E0314). Values end in reverse order on every way out of a block.
 - `bench/parse.cpp`: measures lexing plus parsing of 100,000 generated lines on one core. Release builds took 30 to 52 ms
   (medians) on a shared cloud machine, an Intel Xeon at 2.3 GHz, with gcc 13 and clang 18 on 25 December 2026. The gate of
   Phase 1 is 100 ms, the later goal is 20 ms.
@@ -32,7 +35,7 @@ What works now. Updated after every step of the Gijk Master Plan v9.1.
 
 ## Does not work yet
 
-- Programs do not run yet: that is step 2.4. Using a value after it moved is noticed from step 2.2 on.
+- Programs do not run yet: that is step 2.4.
 - `gijk fmt` does not split long lines.
 - These parts of the language give E0205, "does not work in this version yet": closures, `parallel`, `comptime`, `contract`,
   `extern`, `any`, functions as types, every attribute, `Set`, `vec`, and the list functions that need closures.
@@ -47,7 +50,7 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-Expected last lines: `100% tests passed`, with 14 tests (12 on Windows).
+Expected last lines: `100% tests passed`, with 15 tests (13 on Windows).
 
 Speed, in a release build:
 

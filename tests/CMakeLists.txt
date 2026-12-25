@@ -15,6 +15,11 @@ target_link_libraries(test_sema PRIVATE gijk_sema)
 target_compile_definitions(test_sema PRIVATE GIJK_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 add_test(NAME sema COMMAND test_sema)
 
+add_executable(test_hir test_hir.cpp)
+target_link_libraries(test_hir PRIVATE gijk_hir)
+target_compile_definitions(test_hir PRIVATE GIJK_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+add_test(NAME hir COMMAND test_hir)
+
 add_executable(syntax_check syntax_check.cpp)
 target_link_libraries(syntax_check PRIVATE gijk_fmt)
 

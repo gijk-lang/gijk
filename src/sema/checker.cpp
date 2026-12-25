@@ -1472,7 +1472,7 @@ private:
 
     // The first call decides the type of a parameter that has none. Reading needs no copy, so a container is viewed.
     void inferred_argument(FnDecl& f, ParamDecl& p, NodeIdx arg) {
-        const TypeId have = no_failure(arg, raw(arg, p.type));
+        const TypeId have = no_failure(arg, raw(arg, is_open(p.type) ? type::None : p.type));
         if (have == type::Error) return;
         if (is_open(p.type)) {
             TypeId t = have;
@@ -2033,31 +2033,6 @@ private:
         }
     }
 
-    bool copies(TypeId t, unsigned depth = 0) {
-        t = types_.shallow(t);
-        switch (kind(t)) {
-        case TypeKind::Region: case TypeKind::Param: case TypeKind::Inout: return false;
-        case TypeKind::Struct: case TypeKind::Enum: {
-            if (depth > 20) return true;
-            const std::uint32_t d = types_.data(t);
-            if (kind(t) == TypeKind::Struct) {
-                if (program_.structs[d].drop != kNoIndex) return false;
-                for (const Field& f : program_.structs[d].fields)
-                    if (!copies(program_.field_type(t, f), depth + 1)) return false;
-                return true;
-            }
-            for (const EnumCase& c : program_.enums[d].cases)
-                for (const Field& f : c.fields)
-                    if (!copies(program_.field_type(t, f), depth + 1)) return false;
-            return true;
-        }
-        default:
-            for (std::size_t i = 0; i < types_.args(t).size(); ++i)
-                if (!copies(types_.arg(t, i), depth + 1)) return false;
-            return true;
-        }
-    }
-
     bool open_inside(TypeId t) {
         t = types_.resolve(t);
         return types_.has_vars(t);
@@ -2091,7 +2066,7 @@ private:
                 if (!shows(t)) diag_.report(msg("E0238"), where, {name(t)});
                 break;
             case Later::Copy:
-                if (!copies(t)) diag_.report(msg("E0276"), where, {name(t)});
+                if (!program_.copies(t)) diag_.report(msg("E0276"), where, {name(t)});
                 break;
             case Later::MapKey:
                 if (is_float(t) || (types_.kind(t) > TypeKind::Pieces && types_.kind(t) != TypeKind::Var)) {
