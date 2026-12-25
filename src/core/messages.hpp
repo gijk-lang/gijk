@@ -1343,6 +1343,15 @@ inline constexpr std::array kMessages{
     CodeInfo{
         "E0302",
         Stage::FirstWeeks,
+        "`$0` gets a new value on one path and keeps the old one on another",
+        "the function ends here, and gijk cannot see that both are safe",
+        {"`$0` gets the new value here"},
+        "set `$0` on every path, or change its old value, for example with `clear` and `append`",
+        "some",
+    },
+    CodeInfo{
+        "E0302",
+        Stage::FirstWeeks,
         "`$0` may be freed while `$1` still holds it",
         "only the caller knows how long this value lives",
         {},
