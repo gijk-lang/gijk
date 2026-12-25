@@ -177,6 +177,8 @@ struct Program {
     }
     // Plain values copy, everything that owns something else moves.
     bool is_copy(TypeId t);
+    // Can `.copy()` make a second value?
+    bool copies(TypeId t, unsigned depth = 0);
 };
 
 // As it is written in a program: "Map<String, i64>".

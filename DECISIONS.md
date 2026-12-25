@@ -133,6 +133,20 @@ Choices where the plan says nothing:
 | `usize` and `isize` literals may use 64 bits. | 32-bit targets come in Phase 5. |
 | Codes E0201 to E0299 belong to names and types. | E0301 to E0305 are the five memory rules. |
 
+## Step 2.2: Typed HIR, moves and drop
+
+| Decision | Reason |
+| :--- | :--- |
+| Generic functions have one HIR. The C emitter fills in the types. | A generic body is checked once, as step 5.2 asks. |
+| A value that only some paths moved gets a flag that is tested while the program runs. | The rule says values end at the end of their block. Ending them earlier on some paths would break it. |
+| A value without a name ends with its statement. When a `let` still looks at it, it ends with the block. | Memory is freed early, and `let t = s.copy().trim()` works. |
+| In `a[i] = v`, `a.b += v` and similar lines, `v` comes first and the place second. | `v` may change the list, and then an earlier place would be wrong. |
+| Values in a text are all computed before the first part is shown. | A function that prints or stops then acts as in Python. |
+| Parts of an expression that can affect each other get their own C statements. | C does not say which part runs first; Gijk does: left to right. |
+| Nothing moves out of a part of a value that stays (E0314). | The memory model has no rule for half a value. |
+| A struct with a `drop` function moves, also when all its fields are plain. | Otherwise `drop` would run twice. |
+| Codes E0310 to E0314 belong to moves. | E0301 to E0305 are the five memory rules. |
+
 ## Later
 
 - Turn text into numbers. The plan has no function for it.
