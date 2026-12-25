@@ -78,6 +78,7 @@ private:
         std::ifstream in(path, std::ios::binary);
         std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
         if (!in) return void(diag_.report(msg("E0904"), at, {name, "the file cannot be opened"}));
+        in.close(); // Windows does not replace a file that is still open
 
         const std::optional<FileId> id = sources_.add(name, std::move(text));
         if (!id) return void(diag_.report(msg("E0906"), at, {name}));
