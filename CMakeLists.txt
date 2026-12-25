@@ -3,6 +3,7 @@ project(gijkc VERSION 0.0.1 LANGUAGES CXX)
 
 option(GIJK_ENABLE_SANITIZERS "Build with AddressSanitizer and UBSan (Linux and macOS)" OFF)
 option(GIJK_ENABLE_LIBCLANG "Read C headers for @c_import (arrives in step 4.2)" OFF)
+option(GIJK_ENABLE_FUZZING "Build the libFuzzer targets in fuzz/ (clang only)" OFF)
 
 if(GIJK_ENABLE_LIBCLANG)
   message(FATAL_ERROR "GIJK_ENABLE_LIBCLANG has nothing to turn on yet. Leave it OFF until step 4.2.")
@@ -38,6 +39,13 @@ endif()
 add_library(gijk_core STATIC src/core/diag.cpp)
 target_include_directories(gijk_core PUBLIC src)
 target_link_libraries(gijk_core PUBLIC gijk_flags)
+
+add_library(gijk_frontend STATIC src/frontend/lexer.cpp)
+target_link_libraries(gijk_frontend PUBLIC gijk_core)
+
+if(GIJK_ENABLE_FUZZING)
+  add_subdirectory(fuzz)
+endif()
 
 include(CTest)
 if(BUILD_TESTING)

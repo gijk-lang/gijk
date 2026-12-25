@@ -1,6 +1,7 @@
 # Gijk Language Specification: SPEC v0.4.1
 
-This file is Part 3 of the Gijk Master Plan v9.1 (24 December 2026). If the two ever differ, the plan wins.
+This file is Part 3 of the Gijk Master Plan v9.1 (24 December 2026). `DECISIONS.md` lists the places where this file is
+newer than the plan. Everywhere else the plan wins.
 
 ## 3.1 Grammar
 
@@ -58,8 +59,8 @@ Args         := [ Ident "=" ] Expr { "," [ Ident "=" ] Expr }      Inits := Iden
 
 ## 3.2 Lexical rules that keep the grammar simple
 
-- A newline ends a statement, unless a `(` or `[` is open, the line ends with an operator or comma, or the next line starts with `.`.
-- `:` blocks use spaces, never tabs. Inside `( )`, `[ ]` or `{ }`, only `{ }` blocks are allowed. One file uses one style; `gijk fmt` writes `:` blocks.
+- A newline ends a statement, unless a `(`, `[` or `.{` is open, the line ends with an operator or comma, or the next line starts with `.`.
+- `:` blocks use spaces, never tabs. Inside `( )`, `[ ]` or `{ }`, only `{ }` blocks are allowed. One file uses one style, but `{ }` after `catch` and in closures is allowed in both; `gijk fmt` writes `:` blocks.
 - `<` with no space before it opens type arguments: `List<f32>`. A comparison has spaces: `a < b`. This removes C++'s template ambiguity.
 - `{expr}` inside `"..."` inserts a value, `{{` and `}}` are plain braces, and `r"..."` is raw text.
 - Enum cases start with a capital letter, and names bound by a pattern start with a small one. The compiler enforces this, so a typo in a case name is an error.
@@ -135,12 +136,10 @@ fn big_spenders(orders, limit):
     return orders.filter(|o| o.cents > limit).map(|o| o.customer.copy()).collect()
 
 fn load(path: str) -> List<Order> ! LoadError with IO.File, Alloc:
-    let text = io.read_file(path) catch {
+    let text = io.read_file(path) catch:
         return LoadError.Missing(path.copy())
-    }
-    return json.parse<List<Order>>(text) catch |e| {
+    return json.parse<List<Order>>(text) catch |e|:
         return LoadError.BadJson(e.line)
-    }
 
 // Borrowing from an argument is written once, in the signature.
 pub fn cheapest(orders: view List<Order>) -> ?view Order from orders:
@@ -161,9 +160,7 @@ pub fn main() -> void ! LoadError:
 
 // The same loop with a promise about its machine code.
 @receipt(simd_width = 256)
-pub fn scale(samples: inout [f32], gain: f32) {
-    for i in 0..samples.len {
+pub fn scale(samples: inout [f32], gain: f32):
+    for i in 0..samples.len:
         samples[i] *= gain
-    }
-}
 ```
