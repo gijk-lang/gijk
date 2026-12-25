@@ -1,0 +1,115 @@
+# Builds the files of a release. A tag such as v0.1.0 also makes a draft of the release, which a person looks at and publishes.
+# Started by hand, it only builds and tries the files.
+name: Release
+
+on:
+  push:
+    tags: [ "v*" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    strategy:
+      matrix:
+        include:
+          # An old Ubuntu, because a program for Linux also runs on newer systems, but not on older ones.
+          - { name: linux-x86_64, os: ubuntu-latest, container: "ubuntu:22.04" }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, container: "ubuntu:22.04" }
+          - { name: macos-universal, os: macos-latest }
+          - { name: windows-x86_64, os: windows-latest }
+    steps:
+      - name: Install the tools
+        if: runner.os == 'Linux'
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates cmake g++ git make
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: bash
+        run: |
+          case "${{ runner.os }}" in
+            Linux) more=(-DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc") ;;
+            macOS) more=("-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0) ;;
+            Windows) more=(-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded) ;;
+          esac
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF "${more[@]}"
+          cmake --build build --config Release --parallel 4
+          cmake --install build --config Release --prefix gijk
+          cp LICENSE README.md gijk/
+      - name: Check the version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: test "$(gijk/bin/gijk --version | tr -d '\r')" = "gijk ${GITHUB_REF_NAME#v}"
+      - name: Pack
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = Windows ]; then cmake -E tar cf gijk-${{ matrix.name }}.zip --format=zip gijk
+          else tar -czf gijk-${{ matrix.name }}.tar.gz gijk; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: gijk-${{ matrix.name }}.*
+          if-no-files-found: error
+
+  collect:
+    name: VS Code extension, checksums and formula
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: files, merge-multiple: true }
+      - name: Pack the extension
+        run: cd editors/vscode && npm ci && npx vsce package --out "$GITHUB_WORKSPACE/files/gijk-vscode.vsix"
+      - name: Write the formula
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          curl -fsSL -o source.tar.gz "https://github.com/$GITHUB_REPOSITORY/archive/refs/tags/$GITHUB_REF_NAME.tar.gz"
+          sed -e "s/@VERSION@/${GITHUB_REF_NAME#v}/" -e "s/@SHA256@/$(sha256sum source.tar.gz | cut -d' ' -f1)/" packaging/gijk.rb.in > files/gijk.rb
+      - run: cd files && sha256sum gijk* > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with: { name: all, path: files }
+
+  # Does it work as a user installs it?
+  try:
+    name: Try (${{ matrix.os }})
+    needs: collect
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest ]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: all, path: files }
+      - name: Install and run
+        if: runner.os != 'Windows'
+        run: |
+          GIJK_FROM=files GIJK_BIN="$PWD/bin" sh packaging/install.sh | tee out.txt
+          grep "Gijk works" out.txt
+      - name: Install and run
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $env:GIJK_FROM = "files"; $env:GIJK_BIN = "$PWD\bin"
+          ./packaging/install.ps1 | Tee-Object out.txt
+          if (-not (Select-String "Gijk works" out.txt)) { exit 1 }
+
+  draft:
+    name: Draft of the release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: try
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: all, path: files }
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "Gijk ${GITHUB_REF_NAME#v}" --generate-notes files/*
+        env:
+          GH_TOKEN: ${{ github.token }}

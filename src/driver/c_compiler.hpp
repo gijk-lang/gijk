@@ -43,7 +43,14 @@ struct CompileOptions {
     bool imports_c = false;               // values can be changed through other types
 };
 
-enum class CompileResult { Done, NoCompiler, NoArchiver, Failed };
+enum class CompileResult {
+    Done,
+    NoCompiler,
+    OldCompiler, // it does not know C23
+    NoLibrary,   // it does not find the files of the C library
+    NoArchiver,
+    Failed,
+};
 
 // `used` becomes the name of the compiler, or the names that were tried.
 CompileResult compile_c(const TempFolder& folder, std::string_view code, const std::filesystem::path& program,

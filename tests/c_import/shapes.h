@@ -38,7 +38,7 @@ struct with_either {
 };
 struct hidden;
 
-shape shape_turn(shape s, long in);
+shape shape_turn(shape s, long long in);
 point point_add(point a, point b);
 size_t shape_size(void);
 double shape_sum(const shape *all, size_t);

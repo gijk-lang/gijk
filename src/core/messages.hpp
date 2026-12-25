@@ -1762,7 +1762,25 @@ inline constexpr std::array kMessages{
         "no C compiler that knows C23 was found",
         "gijk needs one to make a program; it looked for $0",
         {},
-        "install clang 18 or newer, on Ubuntu with `sudo apt install clang`",
+        "$1",
+    },
+    CodeInfo{
+        "E0908",
+        Stage::FirstDay,
+        "`$0` is too old, because it does not know C23",
+        "gijk needs a newer one to make a program, such as clang 18",
+        {},
+        "$1",
+        "old",
+    },
+    CodeInfo{
+        "E0908",
+        Stage::FirstDay,
+        "`$0` does not find `stdio.h`, which every program needs",
+        "gijk cannot make a program without the files of the C library",
+        {},
+        "$1",
+        "library",
     },
     // $0 the C compiler
     CodeInfo{

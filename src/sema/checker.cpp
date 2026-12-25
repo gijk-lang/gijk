@@ -2190,10 +2190,11 @@ private:
 
 } // namespace
 
-Program analyze(SourceManager& sources, FileId main, Interner& names, DiagnosticEngine& diag, FileReader read, bool needs_main, HeaderReader read_header) {
+Program analyze(SourceManager& sources, FileId main, Interner& names, DiagnosticEngine& diag, FileReader read, bool needs_main, HeaderReader read_header,
+                std::optional<std::string> root) {
     Program program;
     Resolver resolver(sources, names, diag, program, std::move(read), std::move(read_header));
-    resolver.load(main);
+    resolver.load(main, std::move(root));
     // Without all declarations, most messages about the code inside functions would be wrong.
     if (!diag.has_errors()) Checker(sources, names, diag, program, resolver).run(needs_main);
     if (!diag.has_errors()) check_exports(program, names, diag);

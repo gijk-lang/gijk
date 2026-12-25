@@ -1,55 +1,92 @@
 # Gijk
 
-**Python-level ease when you want speed of thought. C/Rust bare-metal control when you want speed of silicon. Zero garbage collection, zero lifetime annotations (`'a`), and zero forced ceremony.**
-
-Gijk is a fast, memory-safe systems and programming language compiling ahead-of-time to native binaries (via C23 and LLVM) and standalone WebAssembly (`wasm32`). Write clean, readable code using either Python-style `:` indentation or C-style `{ }` braces—and drop down to `@baremetal` hardware control whenever you need it.
-
-**New here?** [Your first hour with Gijk](docs/first-hour.md) works today. The rest of this page shows where Gijk is going;
-[STATUS.md](STATUS.md) lists what already works.
-
----
-
-## Quick Taste (`hello.gijk`)
+A small, memory-safe language that reads like Python and makes fast native programs.
 
 ```gijk
-import std.io
+// shop.gijk
+struct Item:
+    name: String
+    price: f64
+    count: i64
 
-// Private helper: parameter types inferred automatically from call sites
-fn scale_and_sum(nums, factor):
-    // Fuses at compile time into a single zero-allocation loop
-    return nums.filter(|x| x > 0.0).map(|x| x * factor).sum()
+    fn total(self) -> f64:
+        return self.price * f64(self.count)
 
-pub fn main():
-    region scratch:
-        var data = List<f32>.new() using scratch
-        data.append(10.0)
-        data.append(25.0)
-        print("Result: {scale_and_sum(view data, 2.0)}")
+enum OrderError:
+    Empty
+    Missing(name: String)
+
+// Adds up an order. The compiler makes sure that nobody forgets the errors.
+fn price_of(order: view List<Item>, stock: view Map<String, i64>) -> f64 ! OrderError:
+    if order.len == 0:
+        return OrderError.Empty
+    var sum = 0.0
+    for item in order:
+        let left = stock.get(item.name) ?? 0
+        if left < item.count:
+            return OrderError.Missing(item.name.copy())
+        sum += item.total()
+    return sum
+
+pub fn main() -> void ! OrderError:
+    var stock = Map<String, i64>.new()
+    stock.insert("tea", 10)
+    stock.insert("cup", 1)
+
+    var order = [Item.{ name: "tea", price: 2.5, count: 4 }]
+    print("{order.len} item: {try price_of(order, stock)}")
+
+    order.append(Item.{ name: "cup", price: 8.0, count: 2 })
+    let sum = price_of(order, stock) catch |e|:
+        print("no sale: {e}")
+        return
+    print("{sum}")
 ```
 
----
+```text
+$ gijk run shop.gijk
+1 item: 10.0
+no sale: OrderError.Missing(name: "cup")
+```
 
-## Six Domains, One Language (Zero-Grammar-Bloat Architecture)
+- **No garbage collector, and nothing to free by hand.** A value goes away when its owner does. The compiler refuses programs
+  that could use memory after that, and says in plain words what to change. You write no lifetimes.
+- **Errors are values.** `T ! E` in the first line of a function says what can go wrong, and the caller handles it with `try` or `catch`.
+- **Mistakes stop, they never go wrong silently.** An index that is too large, or a number that no longer fits, ends the
+  program with a message and the line.
+- **Works with C.** Gijk uses C libraries with `@c_import`, and C programs use Gijk code with `gijk build --lib`.
+- **Small.** The whole language has 35 reserved words.
 
-Gijk keeps its core language minimal, deterministic, and domain-agnostic while delegating heavy domain ecosystems to **zero-cost C FFI (`@c_import`)**:
+The core of the memory rules has a [machine-checked proof](proofs/). The compiler itself is tested against it, not proved.
 
-| Domain | Native Gijk Core | Zero-Cost C FFI Ecosystem |
-| :--- | :--- | :--- |
-| **Core Execution & Memory** | Lexical `region` arenas, bounds-checked slices, SIMD intrinsics, `@baremetal` | OS virtual memory APIs & custom allocators |
-| **AI / ML & Heavy Compute** | Tensor slicing, Rule-3 `noalias` SIMD auto-vectorization | CUDA, cuDNN, OpenBLAS, ONNX Runtime, `llama.cpp` |
-| **Web & Networking** | Sequential `! Async` I/O (no `async`/`await` coloring), `parallel` blocks, `wasm32` | OpenSSL / mbedTLS, `libcurl`, HTTP/3 & QUIC |
-| **Scripting & Ergonomics** | Dual `:`-indent / `{ }` blocks, private `fn` inference, bytecode `comptime` | SQLite, `zstd`, `cJSON`, PCRE2 |
-| **GUI / Audio / Graphics** | Zero hidden allocations, zero GC pauses, `StackRegion<N>` | Vulkan, OpenGL, Win32 / Wayland / Cocoa, CoreAudio |
-| **Mobile (Android & iOS)** | Native ARM64 compilation, zero runtime bloat | Android NDK (`jni.h`, Vulkan) & iOS Metal / Swift bridges |
+**This is an early version.** Gijk cannot read input or command line arguments yet, and the library is small. Please don't use
+it for anything important. [STATUS.md](STATUS.md) lists what works and what does not.
 
----
+## Install
 
-## Why Gijk?
-- **Zero GC & Zero Lifetime Annotations:** Lexical `region` arenas, second-class `view`/`inout` references, generational `Handle<T, r>` pools, and 5 compile-time escape rules eliminate use-after-free and data races without borrow-checker friction.
-- **Data-Oriented Value Types:** Contiguous `struct`s, dot-receiver `inout` sugar (`items.append(42)`), and call-site checked `contract`s deliver clean ergonomics without vtable or heap overhead.
-- **No `async`/`await` Coloring:** Write plain sequential I/O code; Gijk's algebraic effect solver and `parallel` blocks handle multi-core concurrency safely at compile time.
+Gijk needs a C compiler, clang 18 or gcc 13 or newer. When it finds none, it tells you what to type on your system.
 
----
+There is no release yet, so build it from the source. You need CMake and a C++20 compiler. On Ubuntu:
+
+```
+sudo apt install git cmake ninja-build clang
+git clone https://github.com/gijk-lang/gijk
+cd gijk
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++
+cmake --build build
+cmake --install build --prefix ~/.local
+```
+
+The last line puts `gijk` and `gijk-lsp` into `~/.local/bin`.
+
+## Go on
+
+- [Your first hour with Gijk](docs/first-hour.md)
+- [Gijk in VS Code and other editors](docs/editors.md)
+- [Use a C library from Gijk](docs/c-import.md), and [use Gijk from C and C++](docs/c-library.md)
+- [SPEC.md](SPEC.md), the whole language, and [DECISIONS.md](DECISIONS.md), the reasons behind it
+- [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## License
-Licensed under **Apache-2.0 WITH LLVM-exception** (`LICENSE`).
+
+Apache-2.0 WITH LLVM-exception, see [LICENSE](LICENSE).

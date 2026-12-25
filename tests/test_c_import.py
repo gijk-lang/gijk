@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Programs that use C libraries: tests/c_import, and the ones in docs/c-import.md. gijk must be built with libclang.
+"""Programs that use C libraries: tests/c_import, and the ones in docs/c-import.md. They need libclang.
 
 Usage: test_c_import.py path/to/gijk C-COMPILER
 
 Each program runs at -O0 with sanitizers and at -O3, and must give what name.out says. The C code must compile without warnings.
-A program is left out, with a message, when its library is not installed. math.gijk and shapes.gijk always run.
+A program is left out, with a message, when its library is not installed. In CI that is an error, except on Windows. math.gijk and shapes.gijk always run.
 """
 import concurrent.futures, os, pathlib, re, subprocess, sys, tempfile
 
@@ -142,6 +142,7 @@ def main():
         jobs += [pool.submit(messages, temp), pool.submit(with_library, temp)]
         if "zlib" not in missing: jobs.append(pool.submit(guide, temp))
         problems = [p for j in jobs for p in j.result()]
+    if os.environ.get("CI") and not WINDOWS: problems += [f"{m} must be installed here, so that its test runs" for m in missing]
     for p in problems: print(p)
     for m in missing: print(f"NOT TESTED: {m}, because it is not installed")
     print(f"{len(LINK) - len(missing)} programs that use C libraries, with {CC}: {len(problems)} problems")
