@@ -19,8 +19,8 @@ using FileReader = std::function<std::optional<std::string>(const std::string& p
 
 class Resolver {
 public:
-    Resolver(SourceManager& sources, Interner& names, DiagnosticEngine& diag, Program& program, FileReader read)
-        : sources_(sources), names_(names), diag_(diag), program_(program), read_(std::move(read)) {}
+    Resolver(SourceManager& sources, Interner& names, DiagnosticEngine& diag, Program& program, FileReader read, HeaderReader read_header)
+        : sources_(sources), names_(names), diag_(diag), program_(program), read_(std::move(read)), read_header_(std::move(read_header)) {}
 
     // Reads the main file and everything it imports, and declares all names.
     void load(FileId main);
@@ -44,6 +44,9 @@ public:
     static bool is_later_type(std::string_view word);
     void unknown_name(std::uint32_t module, SymId name, Span at, std::span<const SymId> locals, bool a_type);
 
+    // A name that is not known, but that a C header of this module declares: reports what to do about it.
+    bool explain_c_name(std::uint32_t module, SymId name, Span at);
+
     const ConstDecl& constant(std::uint32_t index);
     // The length of an array.
     std::uint32_t length(const Place& place, NodeIdx node);
@@ -58,7 +61,14 @@ private:
     void imports(std::uint32_t module);
     void declare_all(std::uint32_t module);
     void declare(std::uint32_t module, NodeIdx name, Declared d);
-    void attributes(NodeIdx node, const Ast& ast);
+    // C headers.
+    void headers(std::uint32_t module);
+    std::uint32_t header(const std::string& name, std::uint32_t module, Span at);
+    void declare_header(std::uint32_t index);
+    void declare_extern(std::uint32_t module, NodeIdx node);
+    void same_as_header(const FnDecl& f);
+    // Reads the attributes of a declaration. `f` is null for everything that is not a normal function.
+    void attributes(NodeIdx node, const Ast& ast, FnDecl* f);
     std::vector<TypeId> generics(std::uint32_t module, NodeIdx node);
     std::uint32_t function(std::uint32_t module, NodeIdx node, std::uint32_t owner);
     void signature(FnDecl& f);
@@ -79,6 +89,7 @@ private:
     DiagnosticEngine& diag_;
     Program& program_;
     FileReader read_;
+    HeaderReader read_header_;
     std::string root_;                                    // the folder of the main file, with its "/"
     std::unordered_map<std::string, std::uint32_t> done_; // path of an import -> module
 };

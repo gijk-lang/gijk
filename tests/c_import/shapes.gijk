@@ -1,0 +1,78 @@
+// Every kind of value that can go to C and back.
+@c_import("shapes.h")
+extern "C":
+    fn shape_turn(s: shape, in_: i64) -> shape
+    fn point_add(a: point, b: point) -> point
+    fn shape_sum(all: rawptr, arg2: usize) -> f64
+    fn shape_flip(b: bool, c: i8, u: u8, s: i16, f: f32) -> bool
+    fn shape_name(m: mood) -> c_str
+    fn shape_nothing() -> c_str
+    fn shape_text_length(text: c_str, other: c_str) -> c_int
+    fn shape_fill(into: rawptr, n: usize, with_: c_int)
+    fn hidden_new(n: c_int) -> rawptr
+    fn hidden_get(h: rawptr) -> c_int
+    fn hidden_free(h: rawptr)
+    fn shape_hook() -> rawptr
+
+// Its names are also names of macros in the header.
+struct Box:
+    value: i64
+    len: i64
+
+// Values go in and come out, and nothing keeps an address.
+@trusted
+fn values():
+    let p = point_add(.{ x: 1.0, y: 2.0 }, point.{ x: 0.5 })
+    print("{p.x} {p.y}")
+    let s: shape = .{ corner: [p, .{}], match_: HAPPY, bytes: [1, 2, 3, 4] }
+    let t = shape_turn(s, 9)
+    print("{t.corner[1].x} {t.match_ == SAD} {t.from_} {t.bytes[0]} {t.bytes[3]} {t.name.text() ?? "-"} {s.name.is_null()}")
+    print("{shape_flip(false, -1, 255, -300, 0.5)}")
+
+// The C functions stay inside the lists, because they get their lengths.
+@trusted
+fn memory():
+    var shapes = [shape.{ corner: [.{ x: 1.0 }, .{ x: 2.0 }] }, shape.{ corner: [.{ x: 3.0 }, .{ x: 4.0 }] }]
+    print("{shape_sum(rawptr(view shapes), shapes.len)}")
+    var numbers: List<c_int> = [1, 2, 3, 4]
+    shape_fill(rawptr(inout numbers[1..3]), 2, 7)
+    print("{numbers}")
+    var fixed: [c_int; 3] = [1, 2, 3]
+    shape_fill(rawptr(inout fixed), fixed.len, 5)
+    print("{fixed}")
+    let text = "abc"
+    print("{rawptr(view text).copy_bytes(2)}")
+
+// Texts of C are copied before anything else happens.
+@trusted
+fn texts(long: str):
+    print("{shape_name(HAPPY).text()} {shape_name(tired).text()} {shape_nothing().text()} {shape_nothing().is_null()}")
+    print("{shape_text_length("four", long)} {shape_text_length("", "é")}")
+    let owned = "a{1}"
+    print("{shape_text_length(owned, owned)}")
+    let same = shape_name(SAD)
+    print("{shape_text_length(same, "")}")
+
+// hidden_new gives new memory or null, and it is freed once.
+@trusted
+fn hidden() -> ?c_int:
+    let h = hidden_new(42)
+    if h.is_null():
+        return none
+    let n = hidden_get(h)
+    hidden_free(h)
+    return n
+
+pub fn main():
+    values()
+    memory()
+    var long = String.new()
+    for i in 0..1000:
+        long.push("0123456789")
+    texts(long)
+    print("{hidden()}")
+    let b = Box.{ value: 1, len: 2 }
+    print("{b.value} {b.len}")
+    print("{SHAPES_VERSION} {SHAPES_LIMIT} {SHAPES_BIG} {SHAPES_HALF} {SHAPES_MASK} {SHAPES_YES} {LOOSE_A} {LOOSE_B}")
+    let n = big(3)
+    print("{n}")

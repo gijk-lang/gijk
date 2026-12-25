@@ -1,5 +1,7 @@
 #include "codegen/c_types.hpp"
 
+#include "core/c_names.hpp"
+
 #include <algorithm>
 #include <array>
 
@@ -33,20 +35,9 @@ std::string quoted(std::string_view text) {
 }
 
 std::string safe_name(std::string_view name) {
-    // Sorted. Keywords of C, old keywords of its compilers, and macros and types of the headers in gijk_rt.h.
-    static constexpr std::array kReserved = std::to_array<std::string_view>({
-        "alignas", "alignof", "asm", "assert", "auto", "bool", "break", "case", "char", "const", "constexpr", "continue",
-        "default", "div_t", "do", "double", "else", "enum", "environ", "errno", "errno_t", "extern", "false", "far", "float",
-        "for", "fpos_t", "goto", "huge", "if", "inline", "int", "interface", "ldiv_t", "linux", "lldiv_t", "long", "main",
-        "near", "nullptr", "off_t", "pascal", "ptrdiff_t", "register", "restrict", "return", "rsize_t", "short", "signed",
-        "signgam", "size_t", "sizeof", "small", "ssize_t", "static", "static_assert", "stderr", "stdin", "stdout", "struct",
-        "switch", "thread_local", "true", "typedef", "typeof", "typeof_unqual", "union", "unix", "unsigned", "va_list", "void",
-        "volatile", "wchar_t", "while"});
     std::string out(name);
     if (out == "_") return "unused";
-    const bool macro = out.size() > 1 && std::none_of(out.begin(), out.end(), [](char c) { return c >= 'a' && c <= 'z'; });
-    const bool ours = out.starts_with("gijk") || out.starts_with("GIJK") || out.starts_with("Gijk") || out.starts_with("__");
-    if (macro || ours || out.ends_with("_t") || std::binary_search(kReserved.begin(), kReserved.end(), name)) out += '_';
+    if (is_c_word(name)) out += '_';
     return out;
 }
 
@@ -64,7 +55,7 @@ void Types::restart() {
     seen_.clear();
     defined_.clear();
     written_.clear();
-    for (std::string* s : {&forwards_, &definitions_, &entries_, &functions_, &prototypes_, &helpers_}) s->clear();
+    for (std::string* s : {&forwards_, &own_types_, &header_types_, &entries_, &functions_, &prototypes_, &helpers_}) s->clear();
 }
 
 namespace {
@@ -73,8 +64,8 @@ constexpr std::array kScalars = std::to_array<std::pair<std::string_view, std::s
     {"i8", "int8_t"}, {"i16", "int16_t"}, {"i32", "int32_t"}, {"i64", "int64_t"}, {"isize", "ptrdiff_t"},
     {"u8", "uint8_t"}, {"u16", "uint16_t"}, {"u32", "uint32_t"}, {"u64", "uint64_t"}, {"usize", "size_t"},
     {"f32", "float"}, {"f64", "double"}, {"str", "GijkStr"}, {"String", "GijkString"}, {"Region", "GijkRegion"},
-    {"Pieces", "GijkPieces"}});
-static_assert(kScalars.size() == id_of(TypeKind::Pieces) + 1);
+    {"Pieces", "GijkPieces"}, {"rawptr", "void *"}, {"c_str", "const char *"}});
+static_assert(kScalars.size() == type::LastPlain + 1);
 } // namespace
 
 bool Types::is_pointer(TypeId t) const {
@@ -120,6 +111,8 @@ std::string Types::case_name(TypeId owner, std::uint32_t index) {
                   struct_name(owner) + '_' + std::string(names_.text(e.cases[index].name)));
 }
 
+std::string Types::tag(TypeId t, const std::string& place) const { return program_.is_plain_enum(t) ? place : member(place, "tag"); }
+
 std::string Types::type(TypeId t) {
     if (t < kScalars.size()) return std::string(kScalars[t].second);
     switch (types_.kind(t)) {
@@ -143,7 +136,24 @@ void Types::use(TypeId t) {
 
 std::string Types::definitions() {
     for (std::size_t i = 0; i < used_.size(); ++i) define(used_[i]); // the list grows while it runs
-    return forwards_ + '\n' + definitions_ + entries_ + '\n' + functions_;
+    return forwards_ + '\n' + own_types_ + entries_ + '\n' + functions_;
+}
+
+void Types::put_in_header(TypeId t) {
+    if (t < kScalars.size() || !in_header_.insert(t).second) return;
+    for (const TypeId a : std::vector<TypeId>(types_.args(t).begin(), types_.args(t).end())) put_in_header(a);
+    if (types_.kind(t) == TypeKind::Struct)
+        for (const Field& f : program_.structs[types_.data(t)].fields) put_in_header(program_.field_type(t, f));
+    use(t);
+}
+
+std::string Types::enum_definition(TypeId t, const std::string& name) {
+    const EnumDecl& d = program_.enums[types_.data(t)];
+    const Ast& ast = program_.modules[d.module].ast;
+    std::string cases;
+    for (std::uint32_t i = 0; i < d.cases.size(); ++i)
+        cases += comments_above(d.module, ast.span(d.cases[i].node).start, 1) + "    " + case_name(t, i) + (i == 0 ? " = 1" : "") + ",\n";
+    return "enum " + name + " {\n" + cases + "}";
 }
 
 void Types::define(TypeId t) {
@@ -158,7 +168,13 @@ void Types::define(TypeId t) {
     const std::string name = struct_name(t);
     const std::vector<TypeId> args(types_.args(t).begin(), types_.args(t).end());
     use(t);
-    forwards_ += "typedef struct " + name + ' ' + name + ";\n";
+    std::string& out_types = in_header_.contains(t) ? header_types_ : own_types_;
+    if (program_.is_plain_enum(t)) {
+        const EnumDecl& d = program_.enums[types_.data(t)];
+        out_types += comments_above(d.module, program_.modules[d.module].ast.span(d.node).start, 0) + "typedef " + enum_definition(t, name) + ' ' + name + ";\n\n";
+        return;
+    }
+    (in_header_.contains(t) ? header_types_ : forwards_) += "typedef struct " + name + ' ' + name + ";\n";
     const auto part = [&](TypeId of, const std::string& field) { // a value inside must be defined before
         define(of);
         return "    " + declare(type(of), field) + ";\n";
@@ -167,20 +183,20 @@ void Types::define(TypeId t) {
     switch (k) {
     case TypeKind::List: case TypeKind::Slice: {
         const std::string both = name + ", " + type(args[0]) + ")\n", what = k == TypeKind::List ? "LIST" : "SLICE";
-        definitions_ += "GIJK_" + what + "_TYPE(" + both + '\n';
+        out_types += "GIJK_" + what + "_TYPE(" + both + '\n';
         functions_ += "GIJK_" + what + "_FUNCTIONS(" + both;
         return;
     }
     case TypeKind::Pool: {
         const std::string both = name + ", " + type(args[0]) + ")\n";
-        definitions_ += "GIJK_POOL_TYPE(" + both + '\n';
+        out_types += "GIJK_POOL_TYPE(" + both + '\n';
         entries_ += "GIJK_POOL_SLOT(" + both;
         functions_ += "GIJK_POOL_FUNCTIONS(" + both;
         return;
     }
     case TypeKind::Map: {
         const std::string all = name + ", " + type(args[0]) + ", " + type(args[1]);
-        definitions_ += "GIJK_MAP_TYPE(" + all + ")\n\n";
+        out_types += "GIJK_MAP_TYPE(" + all + ")\n\n";
         entries_ += "GIJK_MAP_ENTRY(" + all + ")\n";
         const bool text = args[0] == type::String || args[0] == type::Str;
         functions_ += "GIJK_MAP_FUNCTIONS(" + all + ", " + (text ? "GijkStr" : type(args[0])) + ", " + (text ? "gijk_hash_str" : "GIJK_HASH_NUMBER") +
@@ -204,28 +220,33 @@ void Types::define(TypeId t) {
             out += comments_above(d.module, ast.span(f.node).start, 1);
             out += part(program_.field_type(t, f), field_name(f.name));
         }
-        definitions_ += comments_above(d.module, ast.span(d.node).start, 0);
+        if (d.c_type.empty()) out_types += comments_above(d.module, ast.span(d.node).start, 0);
+        else {
+            std::string same = "sizeof(" + name + ") == sizeof(" + d.c_type + ')';
+            for (std::size_t i = 0; i < d.fields.size(); ++i)
+                same += " &&\n              offsetof(" + name + ", " + field_name(d.fields[i].name) + ") == offsetof(" + d.c_type + ", " + d.c_fields[i] + ')';
+            functions_ += "static_assert(" + same + ", \"another layout than in C\");\n";
+        }
         break;
     }
     default: {
         const EnumDecl& d = program_.enums[types_.data(t)];
         const Ast& ast = program_.modules[d.module].ast;
-        std::string cases, parts;
-        for (std::uint32_t i = 0; i < d.cases.size(); ++i) {
-            const EnumCase& c = d.cases[i];
-            cases += comments_above(d.module, ast.span(c.node).start, 2) + "        " + case_name(t, i) + ",\n";
+        std::string parts;
+        for (const EnumCase& c : d.cases) {
             if (c.fields.empty()) continue;
             parts += "        struct {\n";
             for (const Field& f : c.fields) parts += "        " + part(program_.field_type(t, f), field_name(f.name));
             parts += "        } " + field_name(c.name) + ";\n";
         }
-        if (!cases.empty()) out = "    enum {\n" + cases + "    } tag;\n";
-        if (!parts.empty()) out += "    union {\n" + parts + "    } as;\n";
-        definitions_ += comments_above(d.module, ast.span(d.node).start, 0);
+        const std::string cases = global("cases " + std::to_string(t), name + "_case");
+        (header_cases_.contains(t) ? header_types_ : out_types) += enum_definition(t, cases) + ";\n\n";
+        out = "    enum " + cases + " tag;\n    union {\n" + parts + "    } as;\n";
+        out_types += comments_above(d.module, ast.span(d.node).start, 0);
         break;
     }
     }
-    definitions_ += "struct " + name + " {\n" + out + "};\n\n";
+    out_types += "struct " + name + " {\n" + out + "};\n\n";
 }
 
 // ---- Comments ----
@@ -315,8 +336,24 @@ std::string Types::show(TypeId t, const std::string& to, const std::string& plac
     }
 }
 
+bool Types::can_be_invalid(TypeId t) {
+    if (t == type::Bool || program_.is_plain_enum(t)) return true;
+    if (types_.kind(t) == TypeKind::Array || types_.kind(t) == TypeKind::Slice) return can_be_invalid(types_.arg(t));
+    if (types_.kind(t) != TypeKind::Struct) return false;
+    for (const Field& f : program_.structs[types_.data(t)].fields)
+        if (can_be_invalid(program_.field_type(t, f))) return true;
+    return false;
+}
+
+std::string Types::valid(TypeId t, const std::string& place) {
+    if (t == type::Bool) return "gijk_is_bool(" + address(place) + ')';
+    if (types_.kind(t) == TypeKind::Enum) // the numbers start at 1
+        return "((uint32_t)" + place + " - 1 < " + std::to_string(program_.enums[types_.data(t)].cases.size()) + ')';
+    return helper(t, "valid") + '(' + address(place) + ')';
+}
+
 std::string Types::failed_allocation(TypeId result) {
-    return '(' + type(result) + "){.ok = false, .error = {" + case_name(types_.arg(result, 1), 0) + "}}";
+    return '(' + type(result) + "){.ok = false, .error = " + case_name(types_.arg(result, 1), 0) + "}";
 }
 
 std::string Types::body(TypeId t, std::string_view what, const std::string& name, std::string& signature) {
@@ -379,7 +416,7 @@ std::string Types::body(TypeId t, std::string_view what, const std::string& name
         }
         default: {
             const EnumDecl& d = program_.enums[types_.data(t)];
-            std::string out = "    switch (value->tag) {\n";
+            std::string out = "    switch (" + tag(t, "*value") + ") {\n";
             for (std::uint32_t c = 0; c < d.cases.size(); ++c) {
                 out += "    case " + case_name(t, c) + ":\n";
                 for (std::size_t i = d.cases[c].fields.size(); i-- > 0;) {
@@ -434,7 +471,7 @@ std::string Types::body(TypeId t, std::string_view what, const std::string& name
                 if (const TypeId ft = program_.field_type(t, f); needs_drop(ft)) out += "    " + part(ft, '.' + field_name(f.name));
         } else {
             const EnumDecl& d = program_.enums[types_.data(t)];
-            out += "    switch (value->tag) {\n";
+            out += "    switch (" + tag(t, "*value") + ") {\n";
             for (std::uint32_t c = 0; c < d.cases.size(); ++c) {
                 out += "    case " + case_name(t, c) + ":\n";
                 for (const Field& f : d.cases[c].fields)
@@ -444,6 +481,28 @@ std::string Types::body(TypeId t, std::string_view what, const std::string& name
             out += "    }\n";
         }
         return out + "    return result;\n";
+    }
+
+    if (what == "valid") { // does every bool and every enum have one of its values? C code may have written them
+        start("bool", "const " + self + " *value)");
+        std::string out;
+        const auto fields = [&](const std::string& test) { out += (out.empty() ? "    return " : " &&\n           ") + test; };
+        if (k == TypeKind::Array || k == TypeKind::Slice)
+            return "    for (size_t i = 0; i < " + (k == TypeKind::Slice ? "value->len" : std::to_string(types_.data(t))) + "; ++i)\n        if (!" + valid(item, "value->items[i]") + ") return false;\n    return true;\n";
+        if (k == TypeKind::Struct)
+            for (const Field& f : program_.structs[types_.data(t)].fields)
+                if (const TypeId ft = program_.field_type(t, f); can_be_invalid(ft)) fields(valid(ft, "value->" + field_name(f.name)));
+        return out + ";\n";
+    }
+
+    if (what == "of_c") { // ?String of a text from C. None when it is null or not UTF-8
+        start(self, "const char *c, const char *file, uint32_t line)");
+        return "    if (c == nullptr) return " + none(type::String) + ";\n    const GijkStr text = {c, __builtin_strlen(c)};\n    if (!gijk_is_utf8(text)) return " +
+               none(type::String) + ";\n    return " + some(type::String, "gijk_str_copy(text, nullptr, file, line)") + ";\n";
+    }
+    if (what == "of_raw") { // List<u8>
+        start(self, "const void *c, size_t len, const char *file, uint32_t line)");
+        return "    if (c == nullptr && len != 0) gijk_trap(\"there is nothing to copy: the address is null\", file, line);\n    return " + self + "_of((uint8_t *)c, len, nullptr, file, line);\n";
     }
 
     if (what == "show" || what == "show_plain") {
@@ -487,7 +546,7 @@ std::string Types::body(TypeId t, std::string_view what, const std::string& name
         }
         default: {
             const EnumDecl& d = program_.enums[types_.data(t)];
-            std::string out = "    switch (value->tag) {\n";
+            std::string out = "    switch (" + tag(t, "*value") + ") {\n";
             for (std::uint32_t c = 0; c < d.cases.size(); ++c) {
                 const std::string word = std::string(names_.text(d.name)) + '.' + std::string(names_.text(d.cases[c].name));
                 out += "    case " + case_name(t, c) + ":\n";

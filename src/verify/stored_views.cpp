@@ -46,6 +46,7 @@ private:
 
     void function(const Function& f) {
         const FnDecl& d = program_.functions[f.decl];
+        if (d.header != kNoIndex) return; // only plain types
         const Ast& tree = program_.modules[d.module].ast;
         const std::size_t before = told_.size();
         for (const ParamDecl& p : d.params) {

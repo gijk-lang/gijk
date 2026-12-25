@@ -456,10 +456,11 @@ private:
             if (!now_.reached) return;
             Var& x = now_.vars[p];
             x.usable = true;
+            x.set_at = at;
+            if (!owns_memory(to.type)) return; // a number stays where the caller has it, on every path
             x.holds = v.in.all();
             x.value.in = v.in;
             x.value.made = v.made;
-            x.set_at = at;
             return;
         }
         if (const LocalIdx root = root_of(s.a); root != kNoIndex && f_.locals[root].hidden && !now_.vars[root].usable) {
@@ -1187,7 +1188,8 @@ private:
 
 void check_regions(Program& program, const SourceManager& sources, const Interner& names, std::vector<Function>& functions,
                    DiagnosticEngine& diag) {
-    for (Function& f : functions) Checker(program, sources, names, f, diag).run();
+    for (Function& f : functions)
+        if (program.functions[f.decl].header == kNoIndex) Checker(program, sources, names, f, diag).run();
 }
 
 } // namespace gijk::verify

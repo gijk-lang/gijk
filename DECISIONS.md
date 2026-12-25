@@ -250,15 +250,53 @@ see this, because it has no way to write a change through a view. Two places ref
 When a copy is suggested for `let v = view xs[0]`, the new line is `let v = xs[0].copy()`: the copy is a value of its own, and
 can be given away.
 
+## Step 4.1: Export to C
+
+| Decision | Reason |
+| --- | --- |
+| The names in C are the names in Gijk, without a prefix. A name that C, C++ or the C library uses is an error (E0333). | The header should look as if a person wrote it. A library that defines `read` would break the program around it. |
+| Every pointer in the header is followed by its length: `text, text_len`. A view result gives its length in `*result_len`. | The plan gives the pair only for arguments. |
+| The number of an error is its case, and the first case is 1. All enums start at 1 in C. 0 means that it worked. | One enum in the header serves for values and for errors, and `price(...) == PriceError_Empty` reads well. |
+| The values inside an error case do not reach C. An error that is a struct, such as `Error`, is always 1. | The plan asks for an `int32_t`. See "Later". |
+| `?T` becomes a `bool` and `*result`. `?T ! E` is refused. | Two answers in one number would be easy to read wrongly. |
+| `String` and `List<T>` results are copied into memory that C frees with `name_free`. | The C code cannot know in which region Gijk made them. |
+| `String`, `List`, `Map` and `Pool` arguments are refused, with `str` or `view [T]` as the suggestion. | C did not get that memory from Gijk. |
+| Text must be UTF-8, and every `bool` and enum must have one of its values. Otherwise the program stops. | Gijk code relies on both. The check of a long text costs time; numbers cost nothing. |
+| Two arguments that Gijk only reads may share memory. | Nothing changes them. |
+| `result` and `result_len` are not checked against the other arguments. | They are written after Gijk code has finished. |
+| `gijk_set_trap_hook` sets one hook for all Gijk libraries in a program, and the program ends when it returns. | Going on after a stop would leave half-changed values. On Windows each DLL has its own hook. |
+| `@export_c` has no effect in `gijk run` and in `gijk build` without `--lib`. | The same file can be a program and a library. |
+| `gijk build` does not write over a `.c` or `.h` file that it did not make (E0915). | `gijk build --lib shop.gijk` next to a hand-written `shop.c` would destroy it. |
+| In the checker, a number behind an `inout` parameter keeps its region when it changes. | `if n > 2: n = 1` was refused with E0302, although a number has no memory that could be freed. The Lean model has no numbers, so no rule of it changes. |
+
+## Step 4.2: Import from C
+
+| Decision | Reason |
+| --- | --- |
+| `@c_import("zlib.h")` stands above `extern "C":`, and the block lists the functions that the file uses. gijk compares each line with the header (E0340), and `gijk fix` writes the right one. | The grammar of SPEC 3.1 asks for the block. The list also shows a reader which C functions a file can reach. |
+| Types, enums and constants of the header need no list. They can be used in this file only. An own name with the same spelling wins. | A header brings hundreds of names, and other files should use the safe functions around it. |
+| `c_int` is `i32`. `long` is the number that it is on this system, under the name of the header (`uLong`). | Every system that gijk supports has an `int` of 32 bits. `long` has 32 bits on Windows and 64 elsewhere. |
+| An enum of C is a number with constants. | C may give a value that has no name, and a `match` in Gijk must cover every value. |
+| Only `@trusted fn` may call C, take an address with `rawptr(...)`, or read from one (E0342). Holding and passing on a `rawptr` is allowed everywhere. | An address does nothing until somebody uses it. Step 6.1 turns this into the effect UnsafeFFI. |
+| `rawptr(view xs)` and `rawptr(inout x)` give the address of the first item. Only memory of numbers, texts, addresses and structs of these has one (E0343). | C would see the inside of a `List` or a `String`, and could break it. |
+| A `str` can stand where C wants a `c_str`. C gets a copy that ends with a zero byte, for the length of the call. A zero byte inside the text stops the program. | A `str` has no zero byte at its end. A text that silently ends early would be worse than a stop. |
+| `.text()` gives `?String`, a copy. It is `none` for null and for text that is not UTF-8. | A view of C memory would have no region that gijk can check. |
+| `gijk audit file.gijk` shows the comment above each `@trusted` function as its reason. Exit code 1 when one is missing. | The plan asks for the list. The exit code lets a project keep the rule in its tests. |
+| The C code includes the real header, and checks the size and every field of its structs when it is compiled. Programs with C headers are compiled with `-fno-strict-aliasing`. | A wrong copy of a declaration must not compile. C may read Gijk values through its own types. |
+| `-lname`, `-Lfolder` and `-Ifolder` mean the same as for clang. | People who use C libraries know them. |
+| libclang is off by default. Then `@c_import` gives E0338. | The plan puts it behind `GIJK_ENABLE_LIBCLANG`. The CI machines build without it, so `tests/test_c_import.py` runs only by hand; the rules themselves are tested everywhere with a made-up header. |
+
 ## Later
 
+- For C headers: functions that C calls back, a `long` with a name of its own, and `sandbox =` (step 5.1).
+- For C code: objects of Gijk that C keeps without looking inside, such as a `Map`, and the text of an error.
 - The Lean model has no struct fields, maps, texts, `break` or early `return`; step 3.3 tests them only by hand. Rahmatulloh
   agreed on 25 December 2026 to close this in two steps:
-  - Phase 4, before v0.1: thousands of random programs with these parts, run with the sanitizers. This is new in the plan.
-  - Phase 8, before v1.0: the Lean proof for the same parts. Step 8.3 of the plan has only closures and struct fields so far.
+  - Step 4.7, before v0.1: at least 10,000 random programs with these parts and with errors, run with the memory sanitizer.
+  - Step 8.3, before v1.0: the Lean proof for the same parts, errors included.
 - New in the plan, all as library functions of SPEC 3.5: input, numbers, time and random (step 4.4), files, lists, text and
   sets (4.5), `gijk test` (4.6), scripts and project tools (5.6), and debugging in VS Code (5.7). Step 4.4 also makes Windows
-  use UTF-8 for the console, the arguments and file paths. The flagship replacement is now step 4.7.
+  use UTF-8 for the console, the arguments and file paths. The replacement of a C parser is now step 4.8.
 - Look again at attributes on functions inside a struct if real code, such as the standard library, shows that the extra
   function is awkward.
 - Colours in terminal output.

@@ -1,0 +1,7 @@
+smaller: true
+the same: true
+the same: 10000 true
+known: true
+known: true
+ZipError.TooLarge
+ZipError.Damaged

@@ -1,5 +1,6 @@
 #include "codegen/c23_emitter.hpp"
 
+#include "codegen/c_boundary.hpp"
 #include "codegen/c_types.hpp"
 
 #include <algorithm>
@@ -30,18 +31,23 @@ using hir::StmtKind;
 class Emitter final : public Types {
 public:
     Emitter(Program& program, const SourceManager& sources, const Interner& names, const std::vector<Function>& functions)
-        : Types(program, sources, names), all_(functions) {}
+        : Types(program, sources, names), all_(functions) {
+        for (const CImport& h : program.headers) reserve(h.info.names, h.info.macros);
+    }
 
     std::string run() {
         // The first round finds every name of the file, so that in the second one no variable hides a function.
         round();
-        restart();
-        queue_.clear();
-        known_.clear();
-        calls_.clear();
-        code_.clear();
-        prototypes_.clear();
+        forget();
         return round();
+    }
+
+    Library run_library(std::string_view name) {
+        for (const FnDecl& f : program_.functions) // their names must stay as they are
+            if (f.export_c) global("export " + std::string(names_.text(f.name)), std::string(names_.text(f.name)));
+        library_round(name);
+        forget();
+        return library_round(name);
     }
 
 private:
@@ -51,21 +57,167 @@ private:
         std::string name;
     };
 
-    std::string round() {
-        now_.clear();
-        const std::string start = main_function();
+    void forget() {
+        restart();
+        queue_.clear();
+        known_.clear();
+        calls_.clear();
+        code_.clear();
+        prototypes_.clear();
+        from_c_.clear();
+    }
+    void functions() {
         for (std::size_t i = 0; i < queue_.size(); ++i) { // the queue grows while it runs
             const Instance next = queue_[i];
             now_ = next.name;
             function(next);
         }
+    }
+    std::string made_by() const {
+        return "// Made by gijk from " + std::string(sources_.file(program_.modules[0].file).name()) + ". Changes here are lost when it is built again.\n";
+    }
+
+    std::string round() {
+        now_.clear();
+        const std::string start = main_function();
+        functions();
         const std::string types = definitions();
-        const std::string file(sources_.file(program_.modules[0].file).name());
-        std::string head = "// Made by gijk from " + file + ". Changes here are lost when it is built again.\n#include \"gijk_rt.h\"\n\n";
-        return head + types + '\n' + prototypes_ + helper_prototypes() + '\n' + helpers() + code_ + recursive_functions() + start;
+        return made_by() + includes() + '\n' + types + '\n' + prototypes_ + helper_prototypes() + '\n' + helpers() + from_c_ + code_ + recursive_functions() + start;
+    }
+
+    Library library_round(std::string_view name) {
+        now_.clear();
+        std::string word(name);
+        for (char& ch : word)
+            if (std::isalnum(static_cast<unsigned char>(ch)) == 0) ch = '_';
+        if (word.empty() || std::isdigit(static_cast<unsigned char>(word[0])) != 0 || word[0] == '_') word.insert(0, "lib");
+        const std::string give_back = global("give back", word + "_free");
+        std::string prototypes, code;
+        bool gives_memory = false;
+        for (std::uint32_t i = 0; i < program_.functions.size(); ++i) {
+            const FnDecl f = program_.functions[i];
+            if (!f.export_c) continue;
+            const CFunction out = export_function(*this, program_, sources_, names_, f, instance(i, {}), give_back);
+            prototypes += out.prototype;
+            code += out.code;
+            gives_memory = gives_memory || out.gives_memory;
+        }
+        functions();
+        const std::string types = definitions();
+
+        std::string guard = word;
+        for (char& ch : guard) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+        guard = "GIJK_LIBRARY_" + guard + "_H";
+        Library out;
+        out.header = made_by() + kRules + "#ifndef " + guard + "\n#define " + guard + "\n\n" + kHeaderStart + header_types() + prototypes;
+        if (gives_memory) out.header += "// Frees a result that belongs to you. Null is fine. Never use `free` for it.\nvoid " + give_back + "(void *result);\n\n";
+        out.header += kHeaderEnd;
+        const std::string file = std::string(name);
+        out.code = made_by() + includes() + "#include " + quoted(file + ".h") + "\n\n" + types + '\n' + prototypes_ + helper_prototypes() + '\n' + helpers() + from_c_ + code_ +
+                   "// ---- What C can call ----\n\n" + code;
+        if (gives_memory) out.code += "GIJK_EXPORT void " + give_back + "(void *result) { gijk_take_back(result); }\n";
+        out.code += "[[gnu::weak]] GIJK_EXPORT void gijk_set_trap_hook(GijkTrapHook hook) { gijk_trap_hook = hook; }\n";
+        return out;
+    }
+
+    static constexpr const char* kRules =
+        "//\n"
+        "// What every function here asks for. It checks this first, and stops the program with a message when it is not so.\n"
+        "// - No pointer is null, except one for 0 items.\n"
+        "// - Text is UTF-8. It comes with its length in bytes, and needs no zero byte at its end.\n"
+        "// - The memory of a pointer without `const`, which the function changes, is not also the memory of another argument.\n"
+        "//   This is not checked for `result` and `result_len`.\n"
+        "// The functions use your memory only until they return, and never free it.\n";
+    static constexpr const char* kHeaderStart =
+        "#include <stdbool.h>\n"
+        "#include <stddef.h>\n"
+        "#include <stdint.h>\n"
+        "\n"
+        "#ifdef __cplusplus\n"
+        "extern \"C\" {\n"
+        "#endif\n"
+        "\n";
+    static constexpr const char* kHeaderEnd =
+        "// Every library that gijk makes has these lines.\n"
+        "#ifndef GIJK_TRAP_HOOK\n"
+        "#define GIJK_TRAP_HOOK\n"
+        "typedef struct GijkTrap {\n"
+        "    const char *message;\n"
+        "    const char *file; // null when the place is not known\n"
+        "    uint32_t line;\n"
+        "} GijkTrap;\n"
+        "typedef void (*GijkTrapHook)(const GijkTrap *trap);\n"
+        "#endif\n"
+        "\n"
+        "// Gijk code stops the program instead of doing something undefined, for example when an index is too large. The hook\n"
+        "// runs first, in place of the message on stderr. The program then ends with exit code 101. The hook must not leave with\n"
+        "// longjmp or an exception. Set it before other threads use the library. Null brings the message back.\n"
+        "void gijk_set_trap_hook(GijkTrapHook hook);\n"
+        "\n"
+        "#ifdef __cplusplus\n"
+        "}\n"
+        "#endif\n"
+        "\n"
+        "#endif\n";
+
+    std::string includes() const {
+        std::string out;
+        if (!program_.headers.empty()) out += "// C code may change Gijk values through other types: compile this with -fno-strict-aliasing.\n";
+        out += "#include \"gijk_rt.h\"\n";
+        for (const CImport& h : program_.headers) out += "#include " + quoted(h.name) + '\n';
+        // The runtime and the helpers of every type use these names, also inside macros that come after the header.
+        static constexpr const char* kOurs[] = {
+            "a",      "as",    "at",     "b",        "bytes",  "capacity", "cold",         "count",  "data",       "e",     "entries", "error",
+            "file",   "first", "from",   "generation", "gnu",  "h",        "has",          "hash",   "heap",       "hole",  "i",       "index",
+            "item",   "items", "j",      "key",      "l",      "last",     "len",          "line",   "look",       "looked", "m",      "mask",
+            "maybe_unused", "n", "needed", "next",   "noinline", "ok",     "out",          "p",      "r",          "region", "result", "s",
+            "self",   "size",  "slot_count", "slots", "small", "tag",      "taken",        "text",   "to",         "used",  "value",   "weak"};
+        for (const char* word : kOurs)
+            if (std::any_of(program_.headers.begin(), program_.headers.end(), [&](const CImport& h) { return h.info.macros.contains(word); }))
+                out += std::string("#undef ") + word + '\n';
+        return out;
     }
 
     // ---- Functions ----
+
+    // A C function behind one with the types of Gijk. A c_str can also be given as a text, one bit in `texts` for each parameter.
+    std::string c_function(std::uint32_t index, std::uint64_t texts) {
+        const FnDecl f = program_.functions[index];
+        const std::string c(names_.text(f.name));
+        const std::string name = global("c " + std::to_string(index) + ' ' + std::to_string(texts), "c_" + c);
+        if (!known_.insert(name).second) return name;
+        std::string params, args, before, after;
+        for (std::size_t i = 0; i < f.params.size(); ++i) {
+            const TypeId t = f.params[i].type;
+            const std::string n = std::to_string(i + 1), x = "x" + n;
+            const bool text = (texts >> i & 1) != 0;
+            params += (i == 0 ? "" : ", ") + declare(text ? "GijkStr" : type(t), x);
+            args += i == 0 ? "" : ", ";
+            if (text) {
+                before += "    char small" + n + "[256];\n    char *t" + n + " = gijk_text_for_c(" + x + ", small" + n + ", sizeof small" + n + ", " + quoted(c) + ", file, line);\n";
+                after += "    if (t" + n + " != small" + n + ") gijk_heap.release(t" + n + ", " + x + ".len + 1, 1);\n";
+                args += 't' + n;
+            } else if (types_.kind(t) == TypeKind::Struct) {
+                before += "    " + program_.structs[types_.data(t)].c_type + " s" + n + ";\n    __builtin_memcpy(&s" + n + ", &" + x + ", sizeof s" + n + ");\n";
+                args += 's' + n;
+            } else {
+                args += x;
+            }
+        }
+        const std::string result = type(f.result);
+        std::string call = '(' + c + ")(" + args + ')';
+        std::string end;
+        if (types_.kind(f.result) == TypeKind::Struct) {
+            call = program_.structs[types_.data(f.result)].c_type + " s = " + call;
+            end = "    " + result + " out;\n    __builtin_memcpy(&out, &s, sizeof out);\n    return out;\n";
+        } else if (f.result != type::Void) {
+            call = result + " out = (" + result + ')' + call;
+            end = "    return out;\n";
+        }
+        if (texts != 0) params += ", const char *file, uint32_t line";
+        from_c_ += "GIJK_FN " + declare(result, name) + '(' + (params.empty() ? "void" : params) + ") {\n" + before + "    " + call + ";\n" + after + end + "}\n\n";
+        return name;
+    }
 
     std::string instance(std::uint32_t index, const std::vector<TypeId>& with) {
         std::string key = "fn " + std::to_string(index);
@@ -547,7 +699,7 @@ private:
 
         case Op::IsSome: return member(place(e.a), "has");
         case Op::IsOk: return member(place(e.a), "ok");
-        case Op::IsCase: return wrap(member(place(e.a), "tag") + " == " + case_name(type_of(e.a), e.index));
+        case Op::IsCase: return wrap(tag(type_of(e.a), place(e.a)) + " == " + case_name(type_of(e.a), e.index));
 
         case Op::Cut: {
             const std::string f = t == type::Str ? "gijk_str" : type(t), v = value(e.a, true);
@@ -600,6 +752,7 @@ private:
         case Op::Struct: return '(' + name + "){" + fields(program_.structs[types_.data(t)].fields) + '}';
         case Op::Case: {
             const EnumCase& c = program_.enums[types_.data(t)].cases[e.index];
+            if (program_.is_plain_enum(t)) return case_name(t, e.index);
             return '(' + name + "){" + case_name(t, e.index) + (args.empty() ? "" : ", .as." + field_name(c.name) + " = {" + fields(c.fields) + '}') + '}';
         }
         case Op::Tuple: return '(' + name + "){" + list(e) + '}';
@@ -617,7 +770,6 @@ private:
         if (t == type::Bool) {
             if (types_.kind(side) == TypeKind::Handle)
                 return (e.tok == Tok::BangEqual ? "!" : "") + ("gijk_handle_equal(" + value(e.a, true) + ", " + value(e.b, true) + ')');
-            if (types_.kind(side) == TypeKind::Enum) return wrap(member(value(e.a), "tag") + ' ' + op + ' ' + member(value(e.b), "tag"));
             return wrap(value(e.a) + ' ' + op + ' ' + value(e.b));
         }
         if (is_float(t)) {
@@ -652,7 +804,13 @@ private:
     std::string call(const Expr& e) {
         std::vector<TypeId> with;
         for (const TypeId a : std::vector<TypeId>(program_.type_lists[e.type_args])) with.push_back(fill(a));
-        return instance(e.index, with) + '(' + list(e) + ')';
+        const FnDecl& f = program_.functions[e.index];
+        if (f.header == kNoIndex) return instance(e.index, with) + '(' + list(e) + ')';
+        std::uint64_t texts = 0;
+        const auto args = f_->args_of(e);
+        for (std::size_t i = 0; i < args.size(); ++i)
+            if (f.params[i].type == type::CStr && type_of(args[i]) == type::Str) texts |= std::uint64_t{1} << i;
+        return c_function(e.index, texts) + '(' + list(e) + (texts == 0 ? "" : ", " + here(e.span)) + ')';
     }
 
     std::string show_statement(const Expr& e) {
@@ -711,6 +869,18 @@ private:
         case Builtin::TextPush: return "gijk_string_push(" + all_here;
         case Builtin::TextTryPush: return method("try_push");
         case Builtin::RegionReset: return "gijk_region_reset(" + all + ')';
+        case Builtin::RawNull: return '(' + type(t) + ")nullptr";
+        case Builtin::RawIsNull: return "gijk_is_null(" + all + ')';
+        case Builtin::RawBytes: return helper(t, "of_raw") + '(' + all_here;
+        case Builtin::CText: return helper(t, "of_c") + '(' + all + ", " + spot + ')';
+        case Builtin::RawOf: {
+            const bool behind = types_.kind(self) == TypeKind::View || types_.kind(self) == TypeKind::Inout;
+            const TypeKind k = types_.kind(behind ? types_.arg(self) : self);
+            const bool text = owner == type::Str || owner == type::String;
+            if (!text && k != TypeKind::List && k != TypeKind::Slice && k != TypeKind::Array) return "(void *)" + value(args[0], true);
+            const std::string x = value(args[0]);
+            return "(void *)" + member(is_pointer(self) ? follow(x) : x, text ? "data" : "items");
+        }
         case Builtin::ReadFile: return "gijk_read_file(" + all_here;
         case Builtin::Print: case Builtin::Format: case Builtin::Convert: break;
         }
@@ -767,7 +937,7 @@ private:
     std::set<std::string> known_;
     std::map<std::string, std::set<std::string>> calls_;
     std::string now_; // the function that is being written
-    std::string code_, prototypes_;
+    std::string code_, prototypes_, from_c_;
 
     // The function that is being written.
     const Function* f_ = nullptr;
@@ -789,6 +959,11 @@ private:
 
 std::string emit_c(Program& program, const SourceManager& sources, const Interner& names, const std::vector<Function>& functions) {
     return Emitter(program, sources, names, functions).run();
+}
+
+Library emit_library(Program& program, const SourceManager& sources, const Interner& names, const std::vector<Function>& functions,
+                     std::string_view name) {
+    return Emitter(program, sources, names, functions).run_library(name);
 }
 
 } // namespace gijk

@@ -1,12 +1,12 @@
 programs 100000, runs 800000
-new rules: accepted 62885 (finished 55726), accepted and touched freed memory 0; rejected and really unsafe 4286
-rules without the four additions: accepted 65299, accepted and touched freed memory 24
+new rules: accepted 34115 (finished 29433), accepted and touched freed memory 0; rejected and really unsafe 20476
+rules without the four additions: accepted 40085, accepted and touched freed memory 30
 exit 0
 programs 100000, runs 800000
-new rules: accepted 62744 (finished 55843), accepted and touched freed memory 0; rejected and really unsafe 4370
-rules without the four additions: accepted 65111, accepted and touched freed memory 14
+new rules: accepted 34276 (finished 29494), accepted and touched freed memory 0; rejected and really unsafe 20300
+rules without the four additions: accepted 40425, accepted and touched freed memory 38
 exit 0
 programs 100000, runs 800000
-new rules: accepted 62629 (finished 55583), accepted and touched freed memory 0; rejected and really unsafe 4276
-rules without the four additions: accepted 65098, accepted and touched freed memory 25
+new rules: accepted 34287 (finished 29575), accepted and touched freed memory 0; rejected and really unsafe 20377
+rules without the four additions: accepted 40282, accepted and touched freed memory 32
 exit 0

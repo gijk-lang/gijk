@@ -1,0 +1,29 @@
+// Plain numbers go to C and back.
+@c_import("math.h")
+extern "C":
+    fn cos(x: f64) -> f64
+    fn hypot(x: f64, y: f64) -> f64
+    fn frexp(x: f64, exponent: rawptr) -> f64
+
+// cos takes every number.
+@trusted
+fn cosine(x: f64) -> f64:
+    return cos(x)
+
+// hypot takes every number.
+@trusted
+fn distance(x: f64, y: f64) -> f64:
+    return hypot(x, y)
+
+// frexp writes one `int`, and `power` is one.
+@trusted
+fn parts(x: f64) -> (f64, i32):
+    var power: c_int = 0
+    let rest = frexp(x, rawptr(inout power))
+    return (rest, power)
+
+pub fn main():
+    print("{cosine(0.0)} {cosine(M_PI)}")
+    print("{distance(3.0, 4.0)}")
+    let (rest, power) = parts(48.0)
+    print("{rest} * 2 to the power of {power}")
