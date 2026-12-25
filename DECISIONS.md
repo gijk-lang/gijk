@@ -62,15 +62,11 @@ Choices where the SPEC says nothing:
 
 These follow from the grammar, and may surprise:
 
-- `not a == b` means `(not a) == b`. In Python it means `not (a == b)`. This needs a decision, see below.
 - In a list of parameters, `fn(A) with IO, b: T` reads `b` as a second effect. Put such a parameter last.
 - An attribute cannot stand before a field or a function inside a struct.
 
-**Open questions for the maintainer** (the grammar is followed until they are answered):
-
-1. Should `not a == b` be an error that asks for `( )`? For a type like `bool` both readings compile, and the result differs
-   from Python without a message.
-2. Should functions inside a struct accept attributes, such as `@receipt`?
+**Open question for the maintainer** (the grammar is followed until it is answered): should functions inside a struct accept
+attributes, such as `@receipt`?
 
 `tools/gijk_parse.py` still differed from the grammar in SPEC 3.1, so it was corrected again:
 
@@ -82,6 +78,14 @@ These follow from the grammar, and may surprise:
 - Code that is nested too deeply for Python counts as rejected.
 
 ## Step 1.4: Formatter and speed
+
+Decided by the maintainer on 25 December 2026, and newer than plan v9.1:
+
+- **`not` before a comparison needs `( )`** (E0128). The grammar reads `not a == b` as `(not a) == b`, Python as
+  `not (a == b)`. The same holds for `!=`, `<`, `<=`, `>` and `>=`. The grammar itself did not change. `SPEC.md` 3.2 and
+  `tools/gijk_parse.py` have the rule too.
+
+Choices where the plan says nothing:
 
 | Decision | Reason |
 | :--- | :--- |

@@ -154,6 +154,14 @@ void messages() {
                " 2 |     while i<n - 1:\n"
                "   |            ^ without a space, this starts a type, as in `List<i32>`\n"
                "   = help: write it like this: `while i < n - 1:`\n");
+    CHECK_SAME(parsed("let a = b or not x.y == z + 1 and c\n").shown,
+               "error[E0128]: `not` before a comparison needs `( )`\n"
+               "  --> a.gijk:1:14\n"
+               "   |\n"
+               " 1 | let a = b or not x.y == z + 1 and c\n"
+               "   |              ^^^^^^^^^^^^^^^^ it is not clear what `not` belongs to here\n"
+               "   = help: write it like this: `let a = b or not (x.y == z + 1) and c`\n");
+    CHECK_SAME(errors("!a == b"), "E0123");
 }
 
 // ---- The two block styles ----

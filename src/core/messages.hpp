@@ -427,6 +427,14 @@ inline constexpr std::array kMessages{
         {},
         "write `:` instead of `->`, and put `$0` on the next line, indented",
     },
+    CodeInfo{
+        "E0128",
+        Stage::FirstDay,
+        "`not` before a comparison needs `( )`",
+        "it is not clear what `not` belongs to here",
+        {},
+        "write it like this: `$F`",
+    },
 
     // ---- Memory rules ----
     // $0 value, $1 container, $2 region of the container, $3 region of the value, $4 fixed expression

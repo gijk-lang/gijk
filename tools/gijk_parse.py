@@ -356,11 +356,15 @@ class P:
               ("+", "-", "+%", "-%"), ("*", "/", "%", "*%")]
     def binary(s, l):
         if l == len(s.LEVELS): return s.unary()
+        first = s.i
         s.binary(l + 1)
         n = 0
         while (s.at(*s.LEVELS[l]) and not (s.at("<") and not s.c.sp)) or (l == 6 and s.at(">") and s.t[s.i+1].v == ">" and not s.t[s.i+1].sp):
             if l == 2 and s.at(">") and s.t[s.i+1].v == ">" and not s.t[s.i+1].sp: return
             if l == 2 and n: s.fail("one comparison (write a < b and b < c)")
+            while l == 2 and s.t[first].v in ("-", "not", "~", "try", "view", "inout", "comptime"):
+                if s.t[first].v == "not": s.fail("( ) after 'not', as in: not (a == b)")
+                first += 1
             s.i += 2 if l == 6 and s.at(">") else 1; n += 1
             if l == 7 and s.at("]") and s.open_range: return
             if l == 3 and s.at("|") and not s.c.sp: s.fail("a value (write 'or' instead of '||')")
