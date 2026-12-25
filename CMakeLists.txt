@@ -44,6 +44,15 @@ target_link_libraries(gijk_core PUBLIC gijk_flags)
 add_library(gijk_frontend STATIC src/frontend/lexer.cpp src/frontend/ast.cpp src/frontend/parser.cpp)
 target_link_libraries(gijk_frontend PUBLIC gijk_core)
 
+add_library(gijk_fmt STATIC src/fmt/printer.cpp)
+target_link_libraries(gijk_fmt PUBLIC gijk_frontend)
+
+add_executable(gijk src/cli/main.cpp)
+target_link_libraries(gijk PRIVATE gijk_fmt)
+
+add_executable(bench_parse EXCLUDE_FROM_ALL bench/parse.cpp)
+target_link_libraries(bench_parse PRIVATE gijk_frontend)
+
 if(GIJK_ENABLE_FUZZING)
   add_subdirectory(fuzz)
 endif()
