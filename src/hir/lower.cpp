@@ -655,6 +655,7 @@ private:
         std::vector<ExprIdx> ordered(done.size());
         for (std::size_t k = 0; k < done.size(); ++k) ordered[target[k]] = done[k];
         if (i.ref == RefKind::Case) return make_with(Op::Case, type_of(n), s, ordered, i.index);
+        if (const auto check = program_.functions[i.index].check) return make_with(Op::Builtin, type_of(n), s, ordered, static_cast<std::uint32_t>(*check));
         const ExprIdx e = make_with(Op::Call, type_of(n), s, ordered, i.index);
         out_.exprs[e].type_args = with_.empty() ? i.type_args : filled_list(i.type_args);
         return e;

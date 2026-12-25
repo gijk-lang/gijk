@@ -503,7 +503,7 @@ inline constexpr std::array kMessages{
         "`$0` is not in this version of gijk",
         "there is no such part of the standard library yet",
         {},
-        "this version has `std.fs`, `std.io`, `std.process`, `std.random` and `std.time`",
+        "this version has `std.fs`, `std.io`, `std.process`, `std.random`, `std.test` and `std.time`",
     },
     CodeInfo{
         "E0208",
@@ -1679,6 +1679,15 @@ inline constexpr std::array kMessages{
         "write `rawptr(inout x)` when C may change it, and `rawptr(view xs)` when it only reads",
         "mark",
     },
+    // $0 the function
+    CodeInfo{
+        "E0344",
+        Stage::FirstWeeks,
+        "the test `$0` must take nothing and give nothing back",
+        "`gijk test` calls it without values, and only looks at how it ends",
+        {},
+        "write it like `fn $0():`, or `fn $0() -> void ! Error:` when it uses `try`",
+    },
 
     // ---- Values that move ----
     // $0 the name, $1 its type
@@ -1739,7 +1748,7 @@ inline constexpr std::array kMessages{
         "`$0` is not a gijk command",
         "gijk does not know this word",
         {},
-        "the commands are `gijk run`, `gijk build`, `gijk check`, `gijk fix` and `gijk fmt`",
+        "the commands are `gijk run`, `gijk build`, `gijk test`, `gijk check`, `gijk fix` and `gijk fmt`",
     },
     CodeInfo{
         "E0903",
@@ -1872,6 +1881,15 @@ inline constexpr std::array kMessages{
         "it would be lost, so nothing was changed",
         {},
         "choose another name with `-o`, or move that file away",
+    },
+    // $0 what was looked at
+    CodeInfo{
+        "E0916",
+        Stage::FirstWeeks,
+        "no tests were found in $0",
+        "a test is a function with `@test` above it",
+        {},
+        "write `@test` above a function that has no parameters, or check the name",
     },
     // $0 the file
     CodeInfo{

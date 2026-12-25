@@ -16,6 +16,10 @@ namespace gijk {
 // The program has no errors, and `functions` went through check_moves.
 std::string emit_c(Program& program, const SourceManager& sources, const Interner& names, const std::vector<hir::Function>& functions);
 
+// A program for `gijk test`. Its first argument is the place in `tests` of the function to run.
+std::string emit_tests(Program& program, const SourceManager& sources, const Interner& names, const std::vector<hir::Function>& functions,
+                       const std::vector<std::uint32_t>& tests);
+
 // Every function with @export_c, and what they reach. `name` is the name of the files: name.h and name.c.
 struct Library {
     std::string header; // C99 and C++

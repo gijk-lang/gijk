@@ -10,6 +10,7 @@
 #include "frontend/parser.hpp"
 #include "lsp/lookup.hpp"
 #include "sema/checker.hpp"
+#include "sema/root.hpp"
 #include "verify/check_program.hpp"
 
 #include <algorithm>
@@ -61,11 +62,6 @@ Json location(const SourceFile& file, Span s) {
     Json out = Json::object();
     out.set("uri", Json::text(uri_of(file.name()))).set("range", range(file, s));
     return out;
-}
-
-std::string folder_of(std::string_view path) {
-    const std::size_t slash = path.rfind('/');
-    return std::string(path.substr(0, slash == std::string_view::npos ? 0 : slash + 1));
 }
 
 } // namespace
@@ -249,33 +245,6 @@ std::optional<std::string> Server::read(const std::string& path) const {
     return disk_(path);
 }
 
-// A program starts in one folder, and `import tools.math` counts from there. When tools/math.gijk itself is open, that is
-// the nearest folder above it, inside the workspace, where all its imports can be found.
-std::string Server::root_for(const std::string& path, const std::string& text) const {
-    const std::string own = folder_of(path);
-    SourceManager sources;
-    Interner names;
-    DiagnosticEngine diag(sources);
-    const std::optional<FileId> file = sources.add(path, text);
-    if (!file) return own;
-    const TokenList tokens = lex(sources, *file, names, diag);
-    const Ast ast = parse(sources, *file, tokens, diag);
-    std::vector<std::string> imports;
-    for (const NodeIdx n : ast.children(ast.root)) {
-        if (ast.kind(n) != NodeKind::Import || ast.kind(ast.child(n, 0)) != NodeKind::Path) continue;
-        std::string file_name;
-        for (const NodeIdx part : ast.children(ast.child(n, 0))) file_name += (file_name.empty() ? "" : "/") + std::string(names.text(ast.name(part)));
-        if (file_name != "std" && !file_name.starts_with("std/")) imports.push_back(file_name + ".gijk");
-    }
-    for (std::string root = own; root.starts_with(workspace_) && !workspace_.empty();) {
-        if (std::all_of(imports.begin(), imports.end(), [&](const std::string& i) { return read(root + i).has_value(); })) return root;
-        const std::string above = folder_of(std::string_view(root).substr(0, root.size() - 1));
-        if (above.size() >= root.size() || above.empty()) break;
-        root = above;
-    }
-    return own;
-}
-
 void Server::check(Document& document) {
     auto now = std::make_unique<Document::Checked>();
     document.read = {document.path};
@@ -292,7 +261,8 @@ void Server::check(Document& document) {
         if (fresh) it->second = read_header(name, folder, folders_);
         return it->second;
     };
-    now->program = analyze(now->sources, now->main, now->names, now->diag, reader, false, headers, root_for(document.path, document.text));
+    const std::string root = workspace_.empty() ? folder_of(document.path) : find_root(document.path, document.text, workspace_, [this](const std::string& p) { return read(p); });
+    now->program = analyze(now->sources, now->main, now->names, now->diag, reader, false, headers, root);
     if (!now->diag.has_errors()) verify::check_program(now->program, now->sources, now->names, now->diag);
     document.now = std::move(now);
 }

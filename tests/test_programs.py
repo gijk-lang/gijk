@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs every program in tests/run and the code blocks of README.md and docs/first-hour.md.
+"""Runs every program in tests/run and the code blocks of README.md, docs/first-hour.md and docs/testing.md.
 
 Usage: test_programs.py path/to/gijk C-COMPILER [part of a name]
 
@@ -15,7 +15,7 @@ GIJK, CC = pathlib.Path(sys.argv[1]).resolve(), sys.argv[2]
 ONLY = sys.argv[3] if len(sys.argv) > 3 else ""
 HERE = pathlib.Path(__file__).resolve().parent
 WINDOWS = os.name == "nt"
-PAGES = [HERE.parent / "README.md", HERE.parent / "docs" / "first-hour.md"]
+PAGES = [HERE.parent / "README.md", HERE.parent / "docs" / "first-hour.md", HERE.parent / "docs" / "testing.md"]
 WARNINGS = ["-Wall", "-Wextra", "-Werror", "-Wno-unused", "-Wno-type-limits", "-Wno-missing-field-initializers", "-Wno-unknown-warning-option", "-Wno-psabi", "-Wno-cast-function-type", "-Wno-infinite-recursion", "-Wno-maybe-uninitialized"]
 MODES = {"O3": ["-O3"], "O0 with sanitizers": ["-O0", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]}
 
@@ -61,7 +61,7 @@ def check(folder, name, want, temp, flag, env):
     return problems
 
 def guide_programs(guide, temp):
-    """The code blocks of a page. The block after a program with the first line "$ gijk run name" is what it shows. Typed
+    """The code blocks of a page. The block after a program with the first line "$ gijk run name" or "$ gijk test name" is what it shows. Typed
     lines are in it too, as on a real screen. A comment before the block says what they are, and may replace a part of the program."""
     folder = temp / guide.stem
     folder.mkdir()
@@ -74,22 +74,22 @@ def guide_programs(guide, temp):
             (folder / f"{name[1]}.gijk").write_text(block, encoding="utf-8")
         elif kind == "text" and (file := re.match(r"(\w+\.txt):\n", block)):
             (folder / file[1]).write_text(block[file.end():], encoding="utf-8")
-        elif kind == "text" and (ran := re.match(r"\$ gijk run (\w+)\.gijk\n", block)):
+        elif kind == "text" and (ran := re.match(r"\$ gijk (run|test) (\w+)\.gijk\n", block)):
             typed, before = [], page[:found.start()].rstrip()
             if before.endswith("-->"):
                 comment = re.fullmatch(r"The test types: (.*?)\.(?: It puts (.+) in place of (.+)\.)?", before[before.rindex("<!--") + 4:-3].strip())
                 typed = ["" if t == "and an empty line" else t for t in comment[1].split(", ")]
                 if comment[2]:
-                    program = folder / f"{ran[1]}.gijk"
+                    program = folder / f"{ran[2]}.gijk"
                     code = program.read_text(encoding="utf-8")
-                    if code.count(comment[3]) != 1: sys.exit(f"{guide.name}: {comment[3]} must be in {ran[1]}.gijk once")
+                    if code.count(comment[3]) != 1: sys.exit(f"{guide.name}: {comment[3]} must be in {ran[2]}.gijk once")
                     program.write_text(code.replace(comment[3], comment[2]), encoding="utf-8")
-            names.append((ran[1], block[ran.end():], typed))
-    return [(folder, n, out, guide.name, typed) for n, out, typed in names]
+            names.append((ran[2], block[ran.end():], typed, ran[1]))
+    return [(folder, n, out, guide.name, typed, command) for n, out, typed, command in names]
 
-def guide_block(folder, name, want, page, typed):
+def guide_block(folder, name, want, page, typed, command):
     """Some blocks show an error of the compiler, so the whole screen counts."""
-    ran = subprocess.run([GIJK, "run", f"--cc={CC}", f"{name}.gijk"], cwd=folder, capture_output=True, input="".join(t + "\n" for t in typed).encode())
+    ran = subprocess.run([GIJK, command, f"--cc={CC}", f"{name}.gijk"], cwd=folder, capture_output=True, input="".join(t + "\n" for t in typed).encode())
     got = text(ran.stdout) + text(ran.stderr)
     at = 0
     for t in typed: # a pipe does not show what somebody types

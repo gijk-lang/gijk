@@ -44,7 +44,7 @@ constexpr std::string_view kLaterFunctions[] = {"env", "run"};
 
 constexpr std::string_view kAttributes[] = {
     "export_c", "export_js", "c_import", "ffi_safe", "trusted", "packed", "align", "without", "baremetal",
-    "entry", "interrupt", "cpu", "constant_time", "receipt", "test"};
+    "entry", "interrupt", "cpu", "constant_time", "receipt"};
 
 struct Foreign {
     std::string_view word, gijk;
@@ -210,16 +210,11 @@ void Resolver::attributes(NodeIdx node, const Ast& tree, FnDecl* f) {
     for (const NodeIdx a : tree.children(node)) {
         const NodeIdx n = tree.child(a, 0);
         const std::string word(names_.text(tree.name(n)));
-        if (word == "export_c") {
+        if (bool FnDecl::*const mark = word == "export_c" ? &FnDecl::export_c : word == "trusted" ? &FnDecl::trusted : word == "test" ? &FnDecl::test : nullptr) {
             if (f == nullptr) diag_.report(msg("E0335"), tree.span(a), {'@' + word});
-            else if (f->export_c) diag_.report(msg("E0335", "twice"), tree.span(a), {'@' + word});
+            else if (f->*mark) diag_.report(msg("E0335", "twice"), tree.span(a), {'@' + word});
             else if (tree.has(a, flag::Parens)) diag_.report(msg("E0335", "values"), tree.span(a), {'@' + word}).fix(tree.span(a), '@' + word);
-            else f->export_c = true;
-        } else if (word == "trusted") {
-            if (f == nullptr) diag_.report(msg("E0335"), tree.span(a), {'@' + word});
-            else if (f->trusted) diag_.report(msg("E0335", "twice"), tree.span(a), {'@' + word});
-            else if (tree.has(a, flag::Parens)) diag_.report(msg("E0335", "values"), tree.span(a), {'@' + word}).fix(tree.span(a), '@' + word);
-            else f->trusted = true;
+            else f->*mark = true;
         } else if (word == "c_import") {
             diag_.report(msg("E0335", "extern"), tree.span(a), {'@' + word});
         } else if (one_of(word, kAttributes)) {
@@ -261,6 +256,10 @@ std::uint32_t Resolver::function(std::uint32_t module, NodeIdx node, std::uint32
     f.name = tree.name(tree.child(sig, 0));
     f.pub = tree.has(node, flag::Pub);
     f.owner = owner;
+    if (program_.modules[module].is_std && program_.modules[module].name == "test") {
+        const std::string_view word = names_.text(f.name);
+        f.check = word == "equal" ? Builtin::TestEqual : word == "near" ? Builtin::TestNear : Builtin::TestTrue;
+    }
     if (owner != kNoIndex) f.type_params = program_.structs[owner].params;
     for (const TypeId p : generics(module, tree.child(sig, 1))) f.type_params.push_back(p);
     program_.functions.push_back(std::move(f));
@@ -461,7 +460,7 @@ void Resolver::headers(std::uint32_t module) {
             const Ast& tree = ast(module);
             const std::string word(names_.text(tree.name(tree.child(a, 0))));
             if (word != "c_import") {
-                if (word == "trusted" || word == "export_c") diag_.report(msg("E0335"), tree.span(a), {'@' + word});
+                if (word == "trusted" || word == "export_c" || word == "test") diag_.report(msg("E0335"), tree.span(a), {'@' + word});
                 else if (one_of(word, kAttributes)) not_yet(tree.span(a), '@' + word);
                 else diag_.report(msg("E0209"), tree.span(tree.child(a, 0)), {word});
                 continue;

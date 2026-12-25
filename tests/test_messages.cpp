@@ -52,11 +52,12 @@ std::string problem(const CodeInfo& m) {
                 return "unknown placeholder";
         std::string own(text); // `.parse<i64>()` is a function that programs use, so its name may be there
         for (std::size_t at; (at = own.find(".parse<")) != std::string::npos;) own.erase(at, 7);
+        for (std::size_t at; (at = own.find("`@test`")) != std::string::npos;) own.erase(at, 7); // everybody writes tests
         const std::set<std::string> words = words_of(own);
         for (const std::string_view w : jargon)
             if (words.contains(std::string(w))) return "compiler word: " + std::string(w);
         if (m.stage == Stage::WhenNeeded) continue;
-        if (text.find('@') != std::string_view::npos) return "stage 3 word: @";
+        if (own.find('@') != std::string::npos) return "stage 3 word: @";
         for (const std::string_view w : stage3)
             if (words.contains(std::string(w))) return "stage 3 word: " + std::string(w);
     }
