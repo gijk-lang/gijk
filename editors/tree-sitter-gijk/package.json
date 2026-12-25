@@ -1,0 +1,8 @@
+{
+  "name": "tree-sitter-gijk",
+  "version": "0.1.0",
+  "description": "Gijk grammar for Tree-sitter",
+  "license": "Apache-2.0 WITH LLVM-exception",
+  "type": "module",
+  "private": true
+}

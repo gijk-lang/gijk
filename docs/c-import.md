@@ -3,8 +3,8 @@
 `@c_import("name.h")` reads a C header, and `extern "C":` lists the functions that you want from it. This belongs to learning
 stage 3: most programs never need it.
 
-gijk reads headers with libclang. Build gijk with `-DGIJK_ENABLE_LIBCLANG=ON` for this. On Ubuntu, `sudo apt install
-libclang-dev` brings it.
+gijk reads headers with libclang, which comes with clang. If it is missing, `sudo apt install libclang-dev` brings it on Ubuntu.
+The variable `GIJK_LIBCLANG` can hold its path when gijk does not find it.
 
 ## A first example
 

@@ -5,9 +5,11 @@
 #include "core/interner.hpp"
 #include "core/source.hpp"
 #include "driver/c_compiler.hpp"
+#include "driver/install_help.hpp"
 #include "fmt/printer.hpp"
 #include "hir/hir.hpp"
 #include "sema/checker.hpp"
+#include "sema/describe.hpp"
 #include "verify/check_program.hpp"
 #include "verify/fix.hpp"
 #include "verify/hir_sanity.hpp"
@@ -51,6 +53,7 @@ constexpr std::string_view kHelp =
     "  -lname -Lfolder                         a C library that the program uses, and where it is\n"
     "  -Ifolder                                where the headers of @c_import are (also for check, fix and audit)\n"
     "\n"
+    "gijk --version shows which one this is.\n"
     "gijk check --json shows the mistakes in a form for editors and other tools.\n"
     "gijk check --dump-hir also shows the program in small steps, with every move, copy, drop and check.\n"
     "gijk fmt takes every .gijk file in this folder and the folders in it when no name is given.\n"
@@ -179,6 +182,10 @@ public:
         if (args_.empty() || std::any_of(args_.begin(), args_.end(), wants_help)) {
             std::fwrite(kHelp.data(), 1, kHelp.size(), stdout);
             return args_.empty() ? kWrongUse : kDone;
+        }
+        if (args_[0].text == "--version" || args_[0].text == "version") {
+            std::printf("gijk %s\n", GIJK_VERSION);
+            return kDone;
         }
         if (args_[0].text == "fmt") return format_files();
         if (args_[0].text == "check") return check();
@@ -326,26 +333,6 @@ private:
         return silent == 0 ? kDone : kFailed;
     }
 
-    // The comment lines directly above a place, without the `//`.
-    static std::vector<std::string> comment_above(const Module& m, const SourceFile& file, std::uint32_t start) {
-        std::vector<std::string> out;
-        const std::string_view text = file.text();
-        std::uint32_t next = start;
-        for (std::size_t i = m.tokens.comments.size(); i-- > 0;) {
-            const Comment& c = m.tokens.comments[i];
-            if (c.end > start) continue;
-            const std::string_view gap = text.substr(c.end, next - c.end);
-            if (!c.own_line || gap.find_first_not_of(" \t\r\n") != std::string_view::npos || std::count(gap.begin(), gap.end(), '\n') > 1) break;
-            std::string_view words = text.substr(c.start, c.end - c.start);
-            if (words.ends_with("*/")) words.remove_suffix(2);
-            words.remove_prefix(std::min(words.find_first_not_of("/* \t"), words.size()));
-            while (!words.empty() && (words.back() == ' ' || words.back() == '\r' || words.back() == '\n')) words.remove_suffix(1);
-            if (!words.empty()) out.insert(out.begin(), std::string(words));
-            next = c.start;
-        }
-        return out;
-    }
-
     // -Ifolder or -I folder
     bool folder_option(std::size_t& i) {
         const std::string& a = args_[i].text;
@@ -485,7 +472,9 @@ private:
     bool compiled(CompileResult result, const std::string& used, Span at, bool imports_c) {
         switch (result) {
         case CompileResult::Done: return true;
-        case CompileResult::NoCompiler: diag_.report(msg("E0908"), args_[0].at, {used}); break;
+        case CompileResult::NoCompiler: diag_.report(msg("E0908"), args_[0].at, {used, how_to_install(Missing::Compiler)}); break;
+        case CompileResult::OldCompiler: diag_.report(msg("E0908", "old"), args_[0].at, {used, how_to_install(Missing::Compiler)}); break;
+        case CompileResult::NoLibrary: diag_.report(msg("E0908", "library"), args_[0].at, {used, how_to_install(Missing::Library)}); break;
         case CompileResult::NoArchiver: diag_.report(msg("E0914"), args_[0].at, {used}); break;
         case CompileResult::Failed: diag_.report(imports_c ? msg("E0909", "library") : msg("E0909"), at, {used}); break;
         }

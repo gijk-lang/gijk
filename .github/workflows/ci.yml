@@ -19,6 +19,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Install libclang and two C libraries for the tests of @c_import
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libclang-dev zlib1g-dev libsqlite3-dev
+
       - name: Configure CMake (Debug + Sanitizers on Unix)
         shell: bash
         run: |

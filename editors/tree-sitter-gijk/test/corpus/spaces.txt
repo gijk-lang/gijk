@@ -1,0 +1,203 @@
+==================
+a space decides between a type and a comparison
+==================
+
+fn f():
+    let a = List<List<i64>>.new()
+    let b = a <b
+    let c = a >> 2
+
+---
+
+(source_file
+  (function
+    (identifier)
+    (parameters)
+    (block
+      (variable
+        (identifier)
+        (call
+          (member
+            (generic
+              (identifier)
+              (type_arguments
+                (named_type
+                  (path
+                    (identifier))
+                  (type_arguments
+                    (named_type
+                      (path
+                        (identifier)))))))
+            (identifier))
+          (arguments)))
+      (variable
+        (identifier)
+        (binary
+          (identifier)
+          (identifier)))
+      (variable
+        (identifier)
+        (binary
+          (identifier)
+          (number))))))
+
+==================
+text with values
+==================
+
+fn f():
+    print("// {a.b("c")} {{x}} \n")
+
+---
+
+(source_file
+  (function
+    (identifier)
+    (parameters)
+    (block
+      (expression_statement
+        (call
+          (identifier)
+          (arguments
+            (text
+              (value
+                (call
+                  (member
+                    (identifier)
+                    (identifier))
+                  (arguments
+                    (text))))
+              (escape)
+              (escape)
+              (escape))))))))
+
+==================
+fields and .{
+==================
+
+fn f():
+    let p = Point.{ x: 1, y: -2 }
+    g(.{ x: xs[1..] })
+    p.x += xs[..n].len
+
+---
+
+(source_file
+  (function
+    (identifier)
+    (parameters)
+    (block
+      (variable
+        (identifier)
+        (struct_value
+          (identifier)
+          (field_value
+            (identifier)
+            (number))
+          (field_value
+            (identifier)
+            (unary
+              (number)))))
+      (expression_statement
+        (call
+          (identifier)
+          (arguments
+            (struct_value
+              (field_value
+                (identifier)
+                (index
+                  (identifier)
+                  (range
+                    (number))))))))
+      (assignment
+        (member
+          (identifier)
+          (identifier))
+        (member
+          (index
+            (identifier)
+            (range
+              (identifier)))
+          (identifier))))))
+
+==================
+attributes, extern and a contract
+==================
+
+@c_import("zlib.h")
+extern "C":
+    fn crc32(crc: uLong) -> uLong
+
+// Why.
+@trusted
+@export_c
+pub fn f(a: view [u8; 4], b: ?i64):
+    return
+
+contract Shape:
+    fn area(self: view Shape) -> f64 ! Error from self
+
+---
+
+(source_file
+  (extern
+    (attribute
+      (identifier)
+      (arguments
+        (text)))
+    (text)
+    (signature
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (named_type
+            (path
+              (identifier)))))
+      (named_type
+        (path
+          (identifier)))))
+  (line_comment)
+  (function
+    (attribute
+      (identifier))
+    (attribute
+      (identifier))
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (view_type
+          (list_type
+            (named_type
+              (path
+                (identifier)))
+            (number))))
+      (parameter
+        (identifier)
+        (optional_type
+          (named_type
+            (path
+              (identifier))))))
+    (block
+      (return)))
+  (contract
+    (identifier)
+    (signature
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (view_type
+            (named_type
+              (path
+                (identifier))))))
+      (error_type
+        (named_type
+          (path
+            (identifier)))
+        (named_type
+          (path
+            (identifier))))
+      (from
+        (identifier)))))

@@ -38,3 +38,7 @@ __pycache__/
 *.olean
 proofs/*.c
 proofs/fuzz
+
+# Node
+node_modules/
+*.vsix

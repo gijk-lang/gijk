@@ -1,14 +1,14 @@
-#include "shapes.h"
-
+// The headers of the system come first, because shapes.h has a macro `len` that breaks the ones of macOS.
 #include <stdlib.h>
 #include <string.h>
+#include "shapes.h"
 
 struct hidden {
     int n;
 };
 int shape_count;
 
-shape shape_turn(shape s, long in) {
+shape shape_turn(shape s, long long in) {
     const point p = s.corner[0];
     s.corner[0] = s.corner[1];
     s.corner[1] = p;

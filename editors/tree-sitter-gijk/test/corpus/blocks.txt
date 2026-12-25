@@ -1,0 +1,153 @@
+==================
+a block ends when the next line is further to the left
+==================
+
+fn f():
+    if a:
+        // a comment
+        b()
+
+    else:
+        c()
+/* another
+comment */
+fn g():
+    return
+
+---
+
+(source_file
+  (function
+    (identifier)
+    (parameters)
+    (block
+      (if
+        (identifier)
+        (block
+          (line_comment)
+          (expression_statement
+            (call
+              (identifier)
+              (arguments))))
+        (else
+          (block
+            (expression_statement
+              (call
+                (identifier)
+                (arguments))))))))
+  (block_comment)
+  (function
+    (identifier)
+    (parameters)
+    (block
+      (return))))
+
+==================
+the same with braces
+==================
+
+fn f() { if a { b() } else { c() } }
+
+---
+
+(source_file
+  (function
+    (identifier)
+    (parameters)
+    (block
+      (if
+        (identifier)
+        (block
+          (expression_statement
+            (call
+              (identifier)
+              (arguments))))
+        (else
+          (block
+            (expression_statement
+              (call
+                (identifier)
+                (arguments)))))))))
+
+==================
+a line goes on
+==================
+
+fn f():
+    let total = xs
+        .filter(1)
+        // the rest
+        .sum()
+    let b = a +
+        c
+    g(
+        a,
+    )
+
+---
+
+(source_file
+  (function
+    (identifier)
+    (parameters)
+    (block
+      (variable
+        (identifier)
+        (call
+          (member
+            (call
+              (member
+                (identifier)
+                (identifier))
+              (arguments
+                (number)))
+            (line_comment)
+            (identifier))
+          (arguments)))
+      (variable
+        (identifier)
+        (binary
+          (identifier)
+          (identifier)))
+      (expression_statement
+        (call
+          (identifier)
+          (arguments
+            (identifier)))))))
+
+==================
+catch with a block
+==================
+
+fn f():
+    let a = g() catch |e|:
+        print(e)
+        return
+    print(a)
+
+---
+
+(source_file
+  (function
+    (identifier)
+    (parameters)
+    (block
+      (variable
+        (identifier)
+        (catch
+          (call
+            (identifier)
+            (arguments))
+          (identifier)
+          (block
+            (expression_statement
+              (call
+                (identifier)
+                (arguments
+                  (identifier))))
+            (return))))
+      (expression_statement
+        (call
+          (identifier)
+          (arguments
+            (identifier)))))))

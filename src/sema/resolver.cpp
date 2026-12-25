@@ -110,12 +110,13 @@ void Resolver::read_module(FileId file, std::string name, bool is_std) {
     program_.modules.push_back(std::move(m));
 }
 
-void Resolver::load(FileId main) {
+void Resolver::load(FileId main, std::optional<std::string> root) {
     const std::string_view path = sources_.file(main).name();
     const std::size_t slash = path.find_last_of("/\\");
-    root_ = std::string(path.substr(0, slash == std::string_view::npos ? 0 : slash + 1));
+    root_ = root && path.starts_with(*root) ? *root : std::string(path.substr(0, slash == std::string_view::npos ? 0 : slash + 1));
     std::string stem(path.substr(root_.size()));
     done_.emplace(stem, 0);
+    if (const std::size_t last = stem.rfind('/'); last != std::string::npos) stem.erase(0, last + 1);
     if (stem.ends_with(".gijk")) stem.resize(stem.size() - 5);
     read_module(main, stem, false);
     read_module(*sources_.add("<std>", std::string(kStdCore)), "std", true);

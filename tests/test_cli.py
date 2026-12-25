@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Runs the gijk command on real files. Usage: test_cli.py path/to/gijk"""
-import json, pathlib, shutil, subprocess, sys, tempfile
+import json, pathlib, re, shutil, subprocess, sys, tempfile
 
 GIJK = pathlib.Path(sys.argv[1]).resolve()
 failures = 0
@@ -86,6 +86,15 @@ def main():
 
         code, out, err = run(folder, "run", "--cc=no-such-compiler", "good.gijk")
         check("no C compiler", (code, out, err.splitlines()[0]), (1, "", "error[E0908]: no C compiler that knows C23 was found"))
+        if sys.platform != "win32": # made-up compilers: one is too old, and one has no C library
+            for name, script, want in [("old", '[ "$1" = --version ]', "is too old"), ("bare", 'case "$*" in *plain.c|--version) exit 0;; esac; exit 1', "does not find `stdio.h`")]:
+                fake = folder / name
+                fake.write_text("#!/bin/sh\n" + script + "\n")
+                fake.chmod(0o755)
+                code, out, err = run(folder, "run", f"--cc={fake}", "good.gijk")
+                check(name + " C compiler", (code, out, want in err.splitlines()[0], "= help: install " in err), (1, "", True, True))
+        code, out, err = run(folder, "--version")
+        check("--version", (code, re.fullmatch(r"gijk \d+\.\d+\.\d+\n", out) is not None, err), (0, True, ""))
         code, out, err = run(folder, "build", "good.gijk", "-o")
         check("-o without a name", (code, out, err.splitlines()[0]), (2, "", "error[E0910]: `-o` needs a name after it"))
         code, out, err = run(folder, "run", "a.gijk")
