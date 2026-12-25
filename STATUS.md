@@ -2,7 +2,7 @@
 
 What works now. Updated after every step of the Gijk Master Plan v9.1.
 
-**Current step:** 3.2 (views and exclusive access), Phase 3. Gates 1 and 2 passed on 25 December 2026.
+**Current step:** 3.3 (cross-check against the proof), Phase 3. Gates 1 and 2 passed on 25 December 2026.
 
 ## Works
 
@@ -31,6 +31,11 @@ What works now. Updated after every step of the Gijk Master Plan v9.1.
 - `src/verify/`: the memory rules of plan section 2.5. A program that breaks one of them is an error: E0301 (stored views), E0302
   (regions and `from`), E0303 (exclusive access), E0304 (changes while something looks) and E0306 (regions given away). The
   checker follows `check` in `proofs/Model.lean` case by case. The four programs of `proofs/Needed.lean` are rejected.
+- `from` can be left out when only one parameter can give the result its memory.
+- `tests/model_diff/`: gijk and the Lean model gave the same verdict on 100,000 generated programs on 25 December 2026. The
+  34,364 accepted ones ran with sanitizers and without a report. Every test run repeats this with 150 programs.
+- `src/verify/hir_sanity.cpp`: checks the memory rules and every drop once more just before C is written.
+- `tests/too_strict/`: safe programs that gijk rejects, each with the reason.
 - `runtime/gijk_rt.h`: the C23 runtime in one header, with regions, `List`, `String`, `Map`, `Pool`, checked arithmetic and
   `gijk_trap`. Tested in C with clang and gcc under ASan and UBSan, compiled freestanding, and run as wasm32.
 - `gijk run file.gijk` and `gijk build file.gijk`: functions, structs, enums, `match`, `List`, `Map`, `Pool`, `String`, regions,
@@ -47,7 +52,8 @@ What works now. Updated after every step of the Gijk Master Plan v9.1.
 
 ## Does not work yet
 
-- The checker has not been compared with the Lean model on generated programs yet. That is step 3.3.
+- The comparison with the Lean model covers lists, views, regions and calls. Fields, maps, texts, `break`, early `return` and
+  errors are not in the model; they are only tested by hand.
 - `parallel` and async have no checks. They come in Phase 6.
 - A full stack stops the program with a message, but Windows does not get the place, and gcc not always. When the system
   gives a program a stack without a limit, there is no message.
@@ -66,7 +72,7 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-Expected last lines: `100% tests passed`, with 20 tests when clang and gcc are installed.
+Expected last lines: `100% tests passed`, with 23 tests when clang and gcc are installed.
 
 Speed, in a release build:
 

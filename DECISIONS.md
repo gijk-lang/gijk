@@ -187,17 +187,27 @@ Choices where the plan says nothing:
 
 Both steps are one checker, `src/verify/region_checker.cpp`, because `check` in the model handles them together.
 
-**The model and its proof changed in one place: loops.** The model rejected a loop that gives a variable a new value and then
-gives it away, such as `for ...: buf = [i]; eat(buf)`. Now a loop keeps what every round leaves as it was (`loopSt` in
-`proofs/Model.lean`). Lean accepts the whole proof with this rule. No other rule changed, and nothing is relaxed without a proof.
+**The model and its proof changed in two places.** The statement of the main theorem is still the same, word for word, and Lean
+accepts the whole proof without gaps or new axioms.
+
+1. **Loops: accepts more programs.** The model rejected a loop that gives a variable a new value and then gives it away, such as
+   `for ...: buf = [i]; eat(buf)`. Now a loop may lose a value or a view, as long as nobody uses it in a later round or after the
+   loop (`loopSt`). On 20,000 random programs the model accepts 48 more than before, and none that it accepted is rejected.
+   Rahmatulloh left this choice to Claude on 25 December 2026.
+2. **Values made from several others: new in the model.** `from a, b`, and a struct with parts from two parameters, were in the
+   checker but not in the proof. A value now has a list of regions in the model too (`join`, `mapRets`, `Stmt.both`), and it is
+   usable while all of them are there. With one region in the list, every rule is what it was: on 121,049 random programs without
+   the new shapes, the old and the new model give the same verdict every time. `proofs/Needed.lean` shows the rule at work.
 
 | Decision | Reason |
 | :--- | :--- |
 | A message code can have variants, such as `msg("E0304", "reset")`. | The plan has one code for each rule, but a rule can be broken in several ways that need different help. |
-| A value made from several others can have several regions. It is usable while all of them are there. | A struct can take parts from two parameters. A value that the model can describe always has exactly one. |
+| A value made from several others can have several regions. It is usable while all of them are there. | A struct can take parts from two parameters. Proved, see above. |
 | When a variable is in one region or another, depending on the path, it cannot be used after that. The same holds for a view of one variable or another. | The model says so. A view of a text in the program itself fits with every other view, so `var best = ""` works. |
 | A value ends just before its region ends or is reset, also when its variable lives longer. | Otherwise `drop` would read freed memory at the end of the block. |
-| A result that holds a parameter needs `from`: `fn person(name: String) -> Person from name`. | Plan rule 2(d). `gijk fix` can add it (step 3.4). |
+| **Differs from the plan.** Rule 2(d) says that an owned result in a caller's region always needs `from`. When exactly one parameter can give the result its memory, and it is passed by value, a missing `from` means that one: `fn person(name: String) -> Person`. | Everyday code stays free of a word about memory (plan section 2.2). There is only one possible answer, so gijk fills it in, and the model always sees it written. Rahmatulloh left this choice to Claude on 25 December 2026. |
+| The cost: `fn shout(s: String) -> String` that makes a new text gives a result that ends with `s`. When `s` is in a region, storing the result outside needs `.copy()`. | There is no way to say "in no region" in a signature. Code without regions does not notice, and all test programs still pass. See `tests/too_strict/new_text_from_a_function.gijk`. |
+| With several such parameters, or with one that is `inout`, `from` is still needed when the result holds one of them: `fn pick(a: String, b: String) -> String from a`. | The caller must be able to trust the signature. The error shows the line to write. |
 | Without `from`, a result that borrows from one of several parameters is an error only when it really does so. | `-> str` for a function that returns only fixed texts needs no `from`. |
 | A region is lent as `r: inout Region`. `r: Region` is E0306. | A region that moves would leave pointers to its old place. |
 | Two `inout Region` parameters may be the same region, and they do not count for rule 2(c). | As in the model. |
@@ -206,6 +216,16 @@ gives it away, such as `for ...: buf = [i]; eat(buf)`. Now a loop keeps what eve
 | A text in a tuple in a list is a `String`: `[("x", 1)]`. | Same rule as for a text in a list. |
 
 Closures do not exist yet, so "closure captures count" in rule 3 has no test. It must come together with closures.
+
+## Step 3.3: Cross-check against the proof
+
+| Decision | Reason |
+| :--- | :--- |
+| `tests/model_diff/` compares gijk with the model on programs that `proofs/Fuzz.lean` prints. ctest runs 150 of them; the 100,000 need Lean and are run by hand. | Lean is not on the CI machines, and the 100,000 take a few minutes. |
+| Half of the generated programs have one planted mistake, never two. | A second mistake would hide a hole. The first version of the generator missed two of six rules that I took out of a copy of gijk on purpose; this one finds all six. |
+| The generator leaves out what Gijk has no words for: a move out of an `inout` parameter, `x = x.pop()`, and "no region" as a region argument. | The model has them, but no Gijk program does. |
+| `src/verify/hir_sanity.cpp` checks everything once more just before C is written. When it finds something, gijk stops with E0911 and writes no C code. | A mistake in the compiler must not become a program that touches freed memory. |
+| `tests/too_strict/` holds safe programs that are rejected, `tests/unsound/` programs that were accepted by mistake. A test checks that both stay rejected with the error in their first line. | The first list shows what a later version could allow, the second must never shrink. |
 
 ## Later
 
@@ -221,4 +241,3 @@ Closures do not exist yet, so "closure captures count" in rule 3 has no test. It
 - After 1.0: a Gijk library for building web pages, with no new grammar. Look at it again if browsers give WebAssembly direct
   access to the page. Until then the page stays in HTML and JavaScript, and Gijk does the heavy work through WebAssembly,
   from Phase 5.
-- Phase 3: run the test programs with the memory sanitizer (ASan) on Windows too. Today only Linux and macOS do.

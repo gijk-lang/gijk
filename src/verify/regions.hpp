@@ -37,15 +37,17 @@ constexpr bool outlives(Sym a, Sym b) {
     return a == b;
 }
 
-// The region of a value. The model gives every value one region. A struct can be made from values of several, and then
-// it is usable while all of them are there. Only those that no other one covers are kept, so a value that the model
-// can describe always has exactly one.
+// The regions of a value: `List Sym` in the model. A struct can be made from values of several regions, and then it is
+// usable while all of them are there. Only those that no other one covers are kept.
 class Regions {
 public:
     Regions() : all_{Sym{}} {}
     Regions(Sym s) : all_{s} {} // NOLINT: one region is a region
 
     const std::vector<Sym>& all() const { return all_; }
+    // def addSym (l : List Sym) (s : Sym) : List Sym :=
+    //   if l.any fun h => outlives s h then l else insertSym s (l.filter fun h => !outlives h s)
+    // def join (as bs : List Sym) : List Sym := bs.foldl addSym as
     void add(const Regions& other) {
         for (const Sym s : other.all_) {
             if (std::any_of(all_.begin(), all_.end(), [&](Sym have) { return outlives(s, have); })) continue;
@@ -54,7 +56,7 @@ public:
         }
         std::sort(all_.begin(), all_.end());
     }
-    // Everything in this value stays as long as something in `other` does.
+    // def outlivesAll (as bs : List Sym) : Bool := as.all fun a => bs.any fun b => outlives a b
     bool outlives_all(const Regions& other) const { return !first_too_short(other); }
     // The first part that can end before `other`; null when there is none.
     const Sym* first_too_short(const Regions& other) const {

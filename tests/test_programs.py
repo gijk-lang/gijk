@@ -3,16 +3,18 @@
 
 Usage: test_programs.py path/to/gijk C-COMPILER [part of a name]
 
-Each program runs at -O0 with sanitizers, which also look for leaks, and at -O3. Both must give what the files next to
+Each program runs at -O0 with sanitizers, which also look for leaks on Linux, and at -O3. Both must give what the files next to
 it say: name.out is the output, name.err an error that reached main (exit code 1), name.trap a stop (exit code 101).
 The C code must compile without warnings.
 """
 import concurrent.futures, os, pathlib, re, shutil, subprocess, sys, tempfile
 
+import sanitizer
+
 GIJK, CC = pathlib.Path(sys.argv[1]).resolve(), sys.argv[2]
 ONLY = sys.argv[3] if len(sys.argv) > 3 else ""
 HERE = pathlib.Path(__file__).resolve().parent
-WINDOWS, MAC = os.name == "nt", sys.platform == "darwin"
+WINDOWS = os.name == "nt"
 WARNINGS = ["-Wall", "-Wextra", "-Werror", "-Wno-unused", "-Wno-type-limits", "-Wno-missing-field-initializers", "-Wno-unknown-warning-option", "-Wno-psabi", "-Wno-cast-function-type", "-Wno-infinite-recursion", "-Wno-maybe-uninitialized"]
 MODES = {"O3": ["-O3"], "O0 with sanitizers": ["-O0", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]}
 
@@ -31,7 +33,7 @@ def expected(folder, name):
     err, trap = read(".err"), read(".trap")
     return read(".out"), err or trap or "", 1 if err else 101 if trap else 0
 
-def check(folder, name, want, temp, flag):
+def check(folder, name, want, temp, flag, env):
     """Gives a list of problems."""
     temp = temp / name
     temp.mkdir()
@@ -40,14 +42,12 @@ def check(folder, name, want, temp, flag):
     if made.returncode != 0: return [f"{name}: gijk build failed\n{text(made.stderr)}"]
     problems = []
     for mode, flags in MODES.items():
-        if WINDOWS and mode != "O3": flags = ["-O0"]
         exe = temp / f"{name}-{mode[:2]}.exe"
         command = [CC, flag, *WARNINGS, "-ffp-contract=off", *flags, c, "-o", exe] + ([] if WINDOWS else ["-lm"])
         built = subprocess.run(command, capture_output=True)
         if built.returncode != 0:
             problems.append(f"{name}, {mode}: the C code does not compile\n{text(built.stderr)[:3000]}")
             continue
-        env = dict(os.environ, ASAN_OPTIONS="detect_leaks=" + ("0" if MAC else "1"))
         try: ran = subprocess.run([exe], cwd=folder, capture_output=True, timeout=60, env=env)
         except subprocess.TimeoutExpired:
             problems.append(f"{name}, {mode}: still running after 60 seconds")
@@ -85,12 +85,12 @@ def guide_block(folder, name, want):
 
 def main():
     if shutil.which(CC) is None: sys.exit(f"{CC} is not installed")
-    flag = standard()
+    flag, env = standard(), sanitizer.environment(CC)
     with tempfile.TemporaryDirectory() as t:
         temp = pathlib.Path(t)
         with concurrent.futures.ThreadPoolExecutor(os.cpu_count() or 2) as pool:
             folder = HERE / "run"
-            jobs = [pool.submit(check, folder, p.stem, expected(folder, p.stem), temp, flag) for p in sorted(folder.glob("*.gijk")) if ONLY in p.stem]
+            jobs = [pool.submit(check, folder, p.stem, expected(folder, p.stem), temp, flag, env) for p in sorted(folder.glob("*.gijk")) if ONLY in p.stem]
             programs = len(jobs)
             jobs += [pool.submit(guide_block, *g) for g in guide_programs(temp) if ONLY in g[1]]
             problems = [p for j in jobs for p in j.result()]

@@ -1606,6 +1606,15 @@ inline constexpr std::array kMessages{
         {},
         "write it like `gijk build -o words words.gijk`",
     },
+    // $0 what is wrong, for the report
+    CodeInfo{
+        "E0911",
+        Stage::FirstDay,
+        "gijk stopped, because its last check did not agree with the first one",
+        "the program was not made: $0",
+        {},
+        "this is a mistake in gijk, not in your code; please report it with this file",
+    },
 };
 
 // msg("E0302") is looked up while the compiler is built, so an unknown code does not compile.

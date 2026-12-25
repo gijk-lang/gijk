@@ -51,7 +51,7 @@ target_link_libraries(gijk_sema PUBLIC gijk_frontend)
 add_library(gijk_hir STATIC src/hir/lower.cpp src/hir/moves.cpp src/hir/dump.cpp)
 target_link_libraries(gijk_hir PUBLIC gijk_sema)
 
-add_library(gijk_verify STATIC src/verify/region_checker.cpp src/verify/stored_views.cpp)
+add_library(gijk_verify STATIC src/verify/hir_sanity.cpp src/verify/region_checker.cpp src/verify/stored_views.cpp)
 target_link_libraries(gijk_verify PUBLIC gijk_hir)
 
 add_library(gijk_fmt STATIC src/fmt/printer.cpp)

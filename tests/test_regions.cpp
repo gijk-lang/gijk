@@ -3,6 +3,7 @@
 #include "core/interner.hpp"
 #include "hir/hir.hpp"
 #include "sema/checker.hpp"
+#include "verify/hir_sanity.hpp"
 #include "verify/region_checker.hpp"
 
 #include "check.hpp"
@@ -13,21 +14,30 @@ namespace {
 
 struct Result {
     std::string codes, shown, fixed;
+    std::string sane; // what hir_sanity says, when there are no errors
 };
 
-Result verified(const std::string& text, const std::string& file = "main.gijk") {
+using Damage = void (*)(hir::Function&); // changes the program before hir_sanity looks at it
+
+Result verified(const std::string& text, const std::string& file = "main.gijk", Damage damage = nullptr) {
     SourceManager sources;
     DiagnosticEngine diag(sources);
     Interner names;
     const FileId main = *sources.add(file, text);
+    Result out;
     Program p = analyze(sources, main, names, diag, [](const std::string&) { return std::nullopt; }, false);
     if (!diag.has_errors()) {
         std::vector<hir::Function> functions = hir::lower(p, sources, names);
         hir::check_moves(p, names, functions, diag);
         if (verify::check_stored_views(p, names, functions, diag)) verify::check_regions(p, sources, names, functions, diag);
-        if (!diag.has_errors()) hir::check_moves(p, names, functions, diag);
+        if (!diag.has_errors()) {
+            hir::check_moves(p, names, functions, diag);
+            for (hir::Function& f : functions)
+                if (damage != nullptr && !p.modules[p.functions[f.decl].module].is_std) damage(f);
+            out.sane = verify::hir_sanity(p, sources, names, functions);
+            if (damage == nullptr) CHECK_SAME(out.sane, "");
+        }
     }
-    Result out;
     for (const Diagnostic& d : diag.all()) out.codes += (out.codes.empty() ? "" : " ") + std::string(d.info().code);
     out.shown = diag.render_terminal();
     if (!diag.all().empty())
@@ -114,7 +124,22 @@ void rule_2_values_stay_in_their_region() {
 }
 
 void from_on_signatures() {
-    REJECTED("E0302", "return s", "fn g(s: String) -> String:");
+    // One parameter that can give the result its memory: a missing `from` means that one.
+    ACCEPTED("return s", "fn g(s: String) -> String:");
+    ACCEPTED("return s", "fn g(s: String, n: i64, t: str, v: view List<String>) -> String:");
+    const std::string shout = "fn shout(s: String) -> String:\n    return \"{s}!\"\nfn f(xs: inout List<String>, s: String):";
+    ACCEPTED("xs.append(shout(s))", shout);
+    REJECTED("E0302", "region r:\n    xs.append(shout(\"a{1}\" using r))", shout);
+    ACCEPTED("region r:\n    xs.append(shout(\"a{1}\" using r).copy())", shout);
+    // Several, or one that stays with the caller: it must be written.
+    REJECTED("E0302", "return s", "fn g(s: String, t: String) -> String:");
+    ACCEPTED("return s", "fn g(s: String, t: String) -> String from s:");
+    REJECTED("E0302", "return s", "fn g(s: String, xs: inout List<String>) -> String:");
+    REJECTED("E0302", "return s", "fn g(s: String, r: inout Region) -> String:");
+    // Code without regions gets a message without that word.
+    const std::string plain = verified("fn g(s: String, t: String) -> String:\n    return s\n").shown;
+    CHECK(plain.find("-> String from s:") != std::string::npos);
+    CHECK(plain.find("region") == std::string::npos);
     ACCEPTED("return s", "fn g(s: String) -> String from s:");
     REJECTED("E0302", "return xs.pop()", "fn g(xs: inout List<String>) -> ?String:");
     ACCEPTED("return xs.pop()", "fn g(xs: inout List<String>) -> ?String from xs:");
@@ -267,12 +292,36 @@ void messages() {
         CHECK(!wrong.codes.empty());
         CHECK_SAME(verified(wrong.fixed).shown, "");
     }
-    for (const char* sig : {"fn g(s: String, n: i64) -> String:\n    return s\n", "fn g(a: str, b: str) -> str from a:\n    if a.len > 1:\n        return a\n    return b\n",
+    for (const char* sig : {"fn g(s: String, t: String) -> String:\n    return s\n", "fn g(a: str, b: str) -> str from a:\n    if a.len > 1:\n        return a\n    return b\n",
                             "fn g(a: str, b: str):\n    return a\n", "struct S:\n    v: ?view String\n", "fn g(v: view List<str>):\n    print(v.len)\n"}) {
         const Result wrong = verified(sig);
         CHECK(!wrong.codes.empty());
         CHECK_SAME(verified(wrong.fixed).shown, "");
     }
+}
+
+// The last check stops a compiler that made a mistake. Every program above went through it without a complaint.
+void last_check() {
+    using namespace hir;
+    const std::string program = "fn eat(s: String):\n    print(s)\nfn f(c: bool):\n    var s = \"a{1}\"\n    if c:\n        eat(s)\n"
+                                "    region r:\n        s = \"b{1}\" using r\n        print(s)\n";
+    const auto sane = [&](Damage d) { return verified(program, "main.gijk", d).sane; };
+    CHECK_SAME(sane([](Function&) {}), "");
+    // A drop that is not decided, and one that is decided wrongly.
+    CHECK(!sane([](Function& f) { for (Stmt& s : f.stmts) if (s.kind == StmtKind::Drop && s.drop == DropKind::Always) s.drop = DropKind::Unknown; }).empty());
+    CHECK(!sane([](Function& f) { for (Stmt& s : f.stmts) if (s.kind == StmtKind::Drop && s.drop == DropKind::Always) s.drop = DropKind::Never; }).empty());
+    CHECK(!sane([](Function& f) { for (Stmt& s : f.stmts) if (s.drop == DropKind::IfLive) s.drop = DropKind::Always; }).empty());
+    CHECK(!sane([](Function& f) { for (LocalVar& l : f.locals) l.flag = false; }).empty());
+    // A drop that is not there, so that the value outlives its region.
+    CHECK(!sane([](Function& f) {
+        for (auto& b : f.blocks) std::erase_if(b, [&](StmtIdx s) { return f.stmts[s].kind == StmtKind::Drop && f.locals[f.stmts[s].local].name == "s"; });
+    }).empty());
+    // A move where the variable is still needed.
+    CHECK(!sane([](Function& f) { for (Expr& e : f.exprs) if (e.op == Op::AsStr) e.op = Op::Move; }).empty());
+    // Numbers that point nowhere.
+    CHECK(!sane([](Function& f) { f.body = 9999; }).empty());
+    CHECK(!sane([](Function& f) { f.exprs.back().a = 9999; }).empty());
+    CHECK(!sane([](Function& f) { for (Expr& e : f.exprs) if (e.op == Op::Local) e.index = 9999; }).empty());
 }
 
 } // namespace
@@ -286,5 +335,6 @@ int main() {
     resets();
     needed_lean();
     messages();
+    last_check();
     return check::result();
 }
