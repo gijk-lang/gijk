@@ -156,7 +156,9 @@ private:
             const bool quoted = words.size() > 2 && words[2][0] == '"';
             const bool first = place(lib().getCursorLocation(c)).first == "gijk_import.c";
             if (first) out_.file = path;
-            if (first || (belongs(c) && (quoted || name.starts_with("bits/")))) own_files_.insert(path); // glibc keeps its functions in bits/
+            // The C libraries of Linux and Windows keep the contents of their headers in bits/ and in files such as corecrt_math.h.
+            const bool part = quoted || name.starts_with("bits/") || name.starts_with("corecrt_");
+            if (first || (belongs(c) && part)) own_files_.insert(path);
             return;
         }
         case CXCursor_MacroDefinition:
