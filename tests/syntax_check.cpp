@@ -1,5 +1,7 @@
 // Prints "accept" or "reject" for every file named on the command line. With --errors, also the messages.
+// Accepted files are also formatted, and a mistake of the formatter is printed instead of "accept".
 // tests/compare_parsers.py compares this with tools/gijk_parse.py.
+#include "../fuzz/format_check.hpp"
 #include "frontend/lexer.hpp"
 #include "frontend/parser.hpp"
 
@@ -26,7 +28,8 @@ int main(int argc, char** argv) {
         gijk::DiagnosticEngine diag(sources);
         gijk::Interner names;
         gijk::parse(sources, *file, gijk::lex(sources, *file, names, diag), diag);
-        std::printf("%s %s\n", diag.has_errors() ? "reject" : "accept", argv[i]);
+        const char* problem = gijk::format_problem(sources.file(*file).text());
+        std::printf("%s %s\n", diag.has_errors() ? "reject" : problem != nullptr ? problem : "accept", argv[i]);
         if (show) std::fputs(diag.render_terminal().c_str(), stdout);
     }
 }

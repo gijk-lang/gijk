@@ -821,6 +821,8 @@ private:
         const NodeIdx patterns = finish(NodeKind::Patterns, start, mark);
         const NodeIdx guard = eat(Tok::KwIf) ? expression() : kNoNode;
         if (eat(Tok::Arrow)) {
+            if (at_any({Tok::KwReturn, Tok::KwBreak, Tok::KwContinue, Tok::KwLet, Tok::KwVar}))
+                fail(msg("E0127"), span_of(cur()), {std::string(text_of(cur()))});
             const NodeIdx value = expression();
             return ended(node(NodeKind::Arm, start, {patterns, guard, value}));
         }
