@@ -1,5 +1,5 @@
 // The shortest way through a maze.
-fn steps(maze: view List<str>) -> ?usize:
+fn steps(maze: view List<String>) -> ?usize:
     let h = maze.len
     let w = maze[0].len
     var seen = List<bool>.new()

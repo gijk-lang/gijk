@@ -617,6 +617,13 @@ void Resolver::signature(FnDecl& f) {
         f.result = types.new_var(VarKind::Any);
         f.infers_result = true;
     }
+    if (const NodeIdx from = tree.child(sig, 4); from != kNoNode) {
+        for (const NodeIdx n : tree.children(from)) {
+            const auto p = std::find_if(f.params.begin(), f.params.end(), [&](const ParamDecl& x) { return x.name == tree.name(n); });
+            if (p == f.params.end()) diag_.report(msg("E0320"), tree.span(n), {std::string(text(f.module, n))});
+            else f.from.push_back(static_cast<std::uint32_t>(p - f.params.begin()));
+        }
+    }
     if (f.owner != kNoIndex && fn_name == "drop") {
         const TypeId self = types.make(TypeKind::Struct, f.owner, std::vector<TypeId>(program_.structs[f.owner].params));
         if (f.infers_result) {

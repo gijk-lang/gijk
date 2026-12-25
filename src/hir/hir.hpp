@@ -95,7 +95,7 @@ enum class StmtKind : std::uint8_t {
     Break,
     Continue,
     Return,   // a or None. `then` holds the drops that run after a
-    Drop,     // local, drop
+    Drop,     // local, drop. For an `inout` parameter: the value of the caller's variable
     Scope,    // then; Leave jumps behind it. label
     Leave,    // label
     Never,    // cannot be reached
@@ -127,6 +127,7 @@ struct LocalVar {
     bool set_once = false; // let x: T
     bool changes = false;  // declared with var
     bool is_param = false;
+    bool is_inout = false; // its type is `inout T`
     bool flag = false; // needs a flag that says if it still has its value
 };
 
@@ -140,6 +141,13 @@ struct Function {
     std::vector<std::string> texts;
     BlockIdx body = 0;
 
+    // `*p` for an `inout` parameter p: gives p, otherwise kNoIndex.
+    std::uint32_t caller_variable(ExprIdx e) const {
+        const Expr& x = exprs[e];
+        if (x.op != Op::Deref || exprs[x.a].op != Op::Copy || exprs[exprs[x.a].a].op != Op::Local) return kNoIndex;
+        const LocalVar& l = locals[exprs[exprs[x.a].a].index];
+        return l.is_param && l.is_inout ? exprs[exprs[x.a].a].index : kNoIndex;
+    }
     std::span<const ExprIdx> args_of(const Expr& e) const { return std::span(args).subspan(e.first, e.count); }
 };
 

@@ -7,6 +7,7 @@
 #include "fmt/printer.hpp"
 #include "hir/hir.hpp"
 #include "sema/checker.hpp"
+#include "verify/region_checker.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -225,6 +226,8 @@ private:
         if (diag_.has_errors()) return false;
         functions = hir::lower(program, sources_, names_);
         hir::check_moves(program, names_, functions, diag_);
+        if (verify::check_stored_views(program, names_, functions, diag_)) verify::check_regions(program, sources_, names_, functions, diag_);
+        if (!diag_.has_errors()) hir::check_moves(program, names_, functions, diag_); // decides the drops that came with the regions
         return !diag_.has_errors();
     }
 

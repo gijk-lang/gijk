@@ -28,6 +28,7 @@ public:
             v.set_once = l.starts_empty && !l.changes;
             v.changes = l.changes;
             v.is_param = l.is_param;
+            v.is_inout = kind(l.type) == TypeKind::Inout;
             out_.locals.push_back(v);
         }
         const Span end = end_of(at(f.node));
@@ -71,16 +72,6 @@ private:
         return w == type::None ? type_of(n) : fill(w);
     }
     bool needs_drop(TypeId t) { return !program_.is_copy(t); }
-    bool borrows(TypeId t) const {
-        switch (kind(t)) {
-        case TypeKind::View: case TypeKind::Inout: case TypeKind::Str: case TypeKind::Pieces: return true;
-        default:
-            for (const TypeId a : types_.args(t))
-                if (borrows(a)) return true;
-            return false;
-        }
-    }
-
     // ---- Building ----
 
     ExprIdx add(Expr e) {
@@ -710,8 +701,8 @@ private:
             if (i < values.size()) show(to(), values[i], at(steps[i].first));
         }
     }
-    ExprIdx interpolated(NodeIdx n, ExprIdx region) {
-        const Span s = at(n);
+    ExprIdx interpolated(NodeIdx n, ExprIdx region) { return interpolated(n, region, at(n)); }
+    ExprIdx interpolated(NodeIdx n, ExprIdx region, Span s) { // s: with format( ) around it
         const std::uint32_t t = temporary("text", type::String, s);
         init(t, make_with(Op::Builtin, type::String, s, {}, static_cast<std::uint32_t>(Builtin::New), region), s);
         const TypeId ref = types_.make(TypeKind::Inout, {type::String});
@@ -727,7 +718,7 @@ private:
         case Builtin::Print:
             show_parts(args[0], [] { return ExprIdx{kNone}; }, "\n");
             return make(Op::Unit, type::Void, s);
-        case Builtin::Format: return interpolated(args[0], region);
+        case Builtin::Format: return interpolated(args[0], region, s);
         case Builtin::Convert: return make(Op::Convert, t, s, value(args[0]));
         default: break;
         }
@@ -1040,7 +1031,7 @@ private:
                 }
                 return;
             }
-            keep_ = borrows(want_of(v));
+            keep_ = program_.borrows(want_of(v));
             const ExprIdx e = value(v);
             keep_ = false;
             bind_names(ast().child(n, 0), e, s, true);

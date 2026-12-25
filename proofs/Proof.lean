@@ -392,6 +392,22 @@ theorem distinct_append {xs ys : List Nat} (h : distinct (xs ++ ys) = true) :
 theorem not_contains {xs : List Nat} {x} (h : x ∉ xs) : xs.contains x = false := by
   simp [h]
 
+/-- The state that `loopSt` finds holds before the first round, and one round leaves all of it as it was. -/
+theorem loopSt_sound {S T d ρ F G} {f : St → Option St} (n : Nat) (i : Inv S d ρ F G)
+    (h : loopSt f n S = some T) : Inv T d ρ F G ∧ ∃ A, f T = some A ∧ sub T A = true := by
+  induction n generalizing S with
+  | zero => simp [loopSt] at h
+  | succ n ih =>
+    simp only [loopSt] at h
+    split at h <;> try contradiction
+    rename_i A hA
+    split at h
+    · rename_i hsub; cases h; exact ⟨i, A, hA, hsub⟩
+    · exact ih (i.shrink (fun x r h => by
+          have h := (List.mem_filter.1 h).1
+          exact ⟨h, (i.s x r h).1, fun p _ hp => ⟨hp, rfl⟩⟩)
+          (fun e h => (List.mem_filter.1 h).1) fun p _ hp => ⟨hp, rfl⟩) h
+
 theorem main_sound {P : List Fn} (hP : ∀ fn ∈ P, checkFn newRules P fn = true) :
     ∀ (fuel : Nat) (c : Stmt) (d : Nat) (S S' : St) (ρ : Sym → Nat) (F : Frame) (G : Glob),
       check newRules P F.regs.length d S c = some S' → WF ρ F d G → Inv S d ρ F G →
@@ -464,13 +480,11 @@ theorem main_sound {P : List Fn} (hP : ∀ fn ∈ P, checkFn newRules P fn = tru
         | true => exact key A a hA hmA g (by rw [hco])
         | false => exact key B b hB hmB g (by rw [hco])
     | loop a =>
-      have hc0 := hc
       simp only [check] at hc
-      split at hc <;> try contradiction
-      rename_i A hA
-      split at hc <;> try contradiction
-      rename_i hsub
-      cases hc
+      obtain ⟨i, A, hA, hsub⟩ := loopSt_sound _ i hc
+      clear hc
+      have hc0 : check newRules P F.regs.length d S' (.loop a) = some S' := by
+        simp only [check, loopSt, hA, hsub, if_true]
       have hcoin : (coin G).2.n = G.n ∧ (coin G).2.ep = G.ep := by
         unfold coin; split <;> exact ⟨rfl, rfl⟩
       simp only [exec]
@@ -478,13 +492,13 @@ theorem main_sound {P : List Fn} (hP : ∀ fn ∈ P, checkFn newRules P fn = tru
       | mk b0 g =>
         rw [hco] at hcoin
         obtain ⟨gn, ge⟩ := hcoin
-        have ig : Inv S d ρ F g := i.glob (Nat.le_refl _) (by simp at gn; omega) fun p _ => by
+        have ig : Inv S' d ρ F g := i.glob (Nat.le_refl _) (by simp at gn; omega) fun p _ => by
           simp at ge; rw [ge]
         simp at gn ge
         cases b0 with
         | false => exact ⟨ig, gn, fun p _ => by rw [ge], rfl, rfl⟩
         | true =>
-          have p1 := ih a d S A ρ F g hA (w.keep gn rfl rfl) ig
+          have p1 := ih a d S' A ρ F g hA (w.keep gn rfl rfl) ig
           simp only
           cases he : exec P k a F g with
           | bad => rw [he] at p1; exact p1
@@ -493,7 +507,7 @@ theorem main_sound {P : List Fn} (hP : ∀ fn ∈ P, checkFn newRules P fn = tru
             rw [he] at p1
             obtain ⟨i1, n1, e1, b1, r1⟩ := p1
             simp only [sub, Bool.and_eq_true, List.all_eq_true] at hsub
-            have iS : Inv S d ρ F1 G1 := by
+            have iS : Inv S' d ρ F1 G1 := by
               constructor
               · intro x r h
                 exact i1.s x r (by simpa using hsub.1 _ h)
@@ -503,7 +517,7 @@ theorem main_sound {P : List Fn} (hP : ∀ fn ∈ P, checkFn newRules P fn = tru
                 cases o with
                 | par j => exact h1
                 | var x => exact ⟨h0.1, h1.2⟩
-            have p2 := ih (.loop a) d S S ρ F1 G1 (by rw [r1]; exact hc0)
+            have p2 := ih (.loop a) d S' S' ρ F1 G1 (by rw [r1]; exact hc0)
               (w.keep (n1.trans gn) b1 r1) iS
             simp only
             cases h2 : exec P k (.loop a) F1 G1 with

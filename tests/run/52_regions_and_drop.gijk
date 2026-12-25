@@ -1,0 +1,51 @@
+// A value ends before the memory that it lives in, also when its variable lives longer.
+struct Loud:
+    name: String
+    fn drop(self: inout Loud):
+        print("end of {self.name}")
+
+fn loud(text: str) -> Loud:
+    return Loud.{ name: "{text}!" }
+
+fn inside(c: bool):
+    var xs = List<Loud>.new()
+    xs.append(loud("first"))
+    region r:
+        if c:
+            xs = List<Loud>.new() using r
+            xs.append(Loud.{ name: format("in {c}") using r })
+            xs.append(loud("plain"))
+        print("region ends")
+    print("function ends")
+
+// The caller's list is in a region for a while.
+fn borrowed(xs: inout List<Loud>, early: bool):
+    region r:
+        xs = List<Loud>.new() using r
+        xs.append(Loud.{ name: format("short {early}") using r })
+        print("{xs.len}")
+        if early:
+            xs = List<Loud>.new()
+            return
+        print("region ends")
+    xs = List<Loud>.new()
+    xs.append(loud("back"))
+
+fn rounds():
+    region r:
+        for i in 0..3:
+            let x = Loud.{ name: "round {i}" using r }
+            r.reset()
+            print("after reset")
+            if i == 1:
+                break
+
+pub fn main():
+    inside(true)
+    inside(false)
+    var xs = [loud("mine")]
+    borrowed(inout xs, true)
+    print("{xs.len}")
+    borrowed(inout xs, false)
+    print("{xs.len}")
+    rounds()
