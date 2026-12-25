@@ -3,6 +3,7 @@
 #include "sema/literals.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <set>
 #include <utility>
 
