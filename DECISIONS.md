@@ -254,11 +254,11 @@ can be given away.
 
 - The Lean model has no struct fields, maps, texts, `break` or early `return`; step 3.3 tests them only by hand. Rahmatulloh
   agreed on 25 December 2026 to close this in two steps:
-  - Phase 4, before v0.1: thousands of random programs with these parts, run with the sanitizers. This is new in the plan.
-  - Phase 8, before v1.0: the Lean proof for the same parts. Step 8.3 of the plan has only closures and struct fields so far.
+  - Step 4.7, before v0.1: at least 10,000 random programs with these parts and with errors, run with the memory sanitizer.
+  - Step 8.3, before v1.0: the Lean proof for the same parts, errors included.
 - New in the plan, all as library functions of SPEC 3.5: input, numbers, time and random (step 4.4), files, lists, text and
   sets (4.5), `gijk test` (4.6), scripts and project tools (5.6), and debugging in VS Code (5.7). Step 4.4 also makes Windows
-  use UTF-8 for the console, the arguments and file paths. The flagship replacement is now step 4.7.
+  use UTF-8 for the console, the arguments and file paths. The replacement of a C parser is now step 4.8.
 - Look again at attributes on functions inside a struct if real code, such as the standard library, shows that the extra
   function is awkward.
 - Colours in terminal output.
