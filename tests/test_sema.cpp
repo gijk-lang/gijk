@@ -1,0 +1,331 @@
+// Names and types: programs that must be accepted, and one that must be rejected for every message.
+#include "core/diag.hpp"
+#include "core/interner.hpp"
+#include "sema/checker.hpp"
+
+#include "check.hpp"
+
+#include <map>
+#include <random>
+#include <set>
+#include <vector>
+
+using namespace gijk;
+
+namespace {
+
+using Files = std::map<std::string, std::string>;
+
+struct Checked {
+    std::string codes;  // of all messages, with a space between
+    std::string shown;  // as in the terminal
+    std::string fixed;  // the main file after all fixes of the first message
+    std::string locals; // of the first function in the main file: "x: i64, y: str"
+};
+
+Checked checked(const std::string& text, const Files& files = {}, bool needs_main = false) {
+    SourceManager sources;
+    DiagnosticEngine diag(sources);
+    Interner names;
+    const FileId main = *sources.add("main.gijk", text);
+    const Program p = analyze(sources, main, names, diag, [&](const std::string& path) -> std::optional<std::string> {
+        const auto it = files.find(path);
+        return it == files.end() ? std::nullopt : std::optional(it->second);
+    }, needs_main);
+    Checked out;
+    for (const Diagnostic& d : diag.all()) out.codes += (out.codes.empty() ? "" : " ") + std::string(d.info().code);
+    out.shown = diag.render_terminal();
+    if (!diag.all().empty())
+        if (const auto fixed = apply_fixes(text, diag.all()[0].fixes())) out.fixed = *fixed;
+    for (const FnDecl& f : p.functions) {
+        if (f.module != 0) continue;
+        for (const Local& l : f.locals)
+            out.locals += (out.locals.empty() ? "" : ", ") + std::string(names.text(l.name)) + ": " + type_name(p, names, l.type);
+        break;
+    }
+    return out;
+}
+
+// The lines of a function f, indented.
+std::string body(const std::string& lines) {
+    std::string out = "fn f():\n    ";
+    for (const char c : lines) {
+        out += c;
+        if (c == '\n') out += "    ";
+    }
+    return out + "\n";
+}
+
+void accepted() {
+    for (const char* file : {"sema/tour.gijk", "sema/word_count_untyped.gijk", "syntax/accept/plan_word_count.gijk"})
+        CHECK_SAME(checked(check::read(file), {}, true).shown, "");
+    // Declarations in any order, with { } blocks.
+    CHECK_SAME(checked("fn a() -> i64 {\n    return b() + N\n}\nlet N: i64 = 2 * M\nfn b() -> i64 {\n    return a()\n}\nlet M = 21\n").shown, "");
+}
+
+void inferred_types() {
+    const auto types = [](const std::string& lines) {
+        const Checked c = checked(body(lines));
+        return c.shown.empty() ? c.locals : c.shown;
+    };
+    CHECK_SAME(types("let a = 1\nlet b = 2.5\nlet c = \"x\"\nlet d = \"{a}\"\nlet e = true"), "a: i64, b: f64, c: str, d: String, e: bool");
+    // A literal takes the type its context needs, also when the context comes later.
+    CHECK_SAME(types("let a = 1\nlet b: u8 = a\nlet c: f32 = 3"), "a: u8, b: u8, c: f32");
+    CHECK_SAME(types("var t = 0\nfor x in [u8(1)]:\n    t += x"), "t: u8, x: u8");
+    CHECK_SAME(types("let a = [1, 2]\nlet b = [\"x\"]\nlet c = [[1.5]]"), "a: List<i64>, b: List<String>, c: List<List<f64>>");
+    CHECK_SAME(types("var a = []\na.append(u16(1))"), "a: List<u16>");
+    CHECK_SAME(types("var a = none\na = 5"), "a: ?i64");
+    CHECK_SAME(types("var m = Map.new()\nm.insert(\"a\", 1)\nlet n = m.get(\"a\") ?? 0"), "m: Map<String, i64>, n: i64");
+    CHECK_SAME(types("let a: [i32; 2] = [1, 2]\nlet b = view a[0..1]\nlet (c, d) = (1, \"x\")"),
+               "a: [i32; 2], b: view [i32], c: i64, d: str");
+    CHECK_SAME(types("for i in 0..3:\n    print(i)"), "i: i64");
+    CHECK_SAME(types("let xs = [1]\nfor i in 0..xs.len:\n    print(xs[i])"), "xs: List<i64>, i: usize");
+    CHECK_SAME(types("let a = match 3:\n    1 -> \"one\"\n    _ -> \"many\""), "a: str");
+
+    // The calls decide the types of private functions.
+    CHECK_SAME(checked("fn f(a, b, c):\n    return b\npub fn g():\n    let n = f([1], \"x\", 2.5)\n").locals, "a: view List<i64>, b: str, c: f64");
+    CHECK_SAME(checked("fn f(a):\n    let b = a * 2\n    return b\npub fn g() -> u8:\n    return f(4)\n").locals, "a: u8, b: u8");
+    CHECK_SAME(checked("fn f(n):\n    if n < 2:\n        return n\n    return f(n - 1) + f(n - 2)\npub fn g() -> i32:\n    return f(9)\n").locals, "n: i32");
+}
+
+void smart_casts() {
+    const auto codes = [](const std::string& lines) {
+        return checked("fn g(x: ?i64, y: ?i64) -> i64:\n    " + lines + "\n").codes;
+    };
+    CHECK_SAME(codes("if x != none:\n        return x\n    return 0"), "");
+    CHECK_SAME(codes("if x == none:\n        return 0\n    return x"), "");
+    CHECK_SAME(codes("if x == none or y == none:\n        return 0\n    return x + y"), "");
+    CHECK_SAME(codes("if x != none and x > 3:\n        return x\n    return 0"), "");
+    CHECK_SAME(codes("if not (x == none):\n        return x\n    return 0"), "");
+    CHECK_SAME(codes("return x"), "E0212");
+    CHECK_SAME(codes("if x != none or y != none:\n        return x\n    return 0"), "E0212");
+    CHECK_SAME(codes("if x == none:\n        print(0)\n    return x"), "E0212");
+    CHECK_SAME(codes("var z = x\n    if z != none:\n        z = none\n        return z\n    return 0"), "E0212");
+    CHECK_SAME(codes("var z = x\n    if z == none:\n        return 0\n    while z > 0:\n        z = y\n    return 0"), "E0212");
+}
+
+struct Rejected {
+    const char* code;
+    const char* text;    // whole file, or the lines of a function when it starts with "| "
+    bool fix_helps = false; // the program is accepted after the suggested fix
+};
+
+const Rejected kRejected[] = {
+    {"E0201", "| print(foo)"},
+    {"E0202", "| let count = 1\nprint(cuont)", true},
+    {"E0203", "| let xs = [1]\nprint(len(xs))"},
+    {"E0204", "| let a = 1\nlet a = 2"},
+    {"E0204", "fn a():\n    return\nfn a():\n    return\n"},
+    {"E0204", "enum E:\n    A\n    A\n"},
+    {"E0205", "| parallel:\n    print(1)"},
+    {"E0205", "@trusted\nfn a():\n    return\n"},
+    {"E0205", "contract C:\n    fn f(self: view C)\n"},
+    {"E0205", "| let a = |x| x"},
+    {"E0206", "import nothing.here\n"},
+    {"E0207", "import std.http\n"},
+    {"E0209", "@fast\nfn a():\n    return\n"},
+    {"E0210", "| let a: bool = \"x\""},
+    {"E0210", "| let a: [i64; 3] = [1, 2]"},
+    {"E0211", "| let a = u8(1)\nlet b: i64 = a", true},
+    {"E0211", "| let xs = [1]\nlet n: i64 = xs.len", true},
+    {"E0211", "| let a = 1\nlet b = a * 2.5"},
+    {"E0212", "| let a: ?i64 = 1\nlet b: i64 = a"},
+    {"E0213", "fn f(a: str) -> String:\n    return a\n", true},
+    {"E0213", "fn f(a: view List<i64>) -> List<i64>:\n    return a\n", true},
+    {"E0214", "enum E:\n    A\nfn g() -> i64 ! E:\n    return 1\nfn f() -> void ! E:\n    print(g())\n", true},
+    {"E0215", "enum E:\n    A\nfn g() -> i64 ! E:\n    return 1\npub fn f():\n    print(try g())\n"},
+    {"E0216", "enum E:\n    A\nenum F:\n    B\nfn g() -> i64 ! E:\n    return 1\nfn f() -> void ! F:\n    print(try g())\n"},
+    {"E0217", "| print(try 1)"},
+    {"E0218", "| print(1 ?? 2)"},
+    {"E0219", "| let a = []"},
+    {"E0219", "| let a = none"},
+    {"E0220", "pub fn f(a):\n    print(a)\n"},
+    {"E0221", "fn f(a):\n    print(a)\n"},
+    {"E0222", "fn f(a):\n    print(a)\npub fn g():\n    f(true)\n    f(\"x\")\n"},
+    {"E0223", "fn f(a: i64):\n    print(a)\npub fn g():\n    f(1, 2)\n"},
+    {"E0223", "enum E:\n    A(x: i64)\nfn f() -> E:\n    return E.A\n"},
+    {"E0224", "fn f(a: i64):\n    print(a)\npub fn g():\n    f(b = 1)\n"},
+    {"E0225", "| let a = 1\na()"},
+    {"E0226", "| let a = \"x\"\na.shout()"},
+    {"E0227", "| print(\"x\".len())", true},
+    {"E0228", "| print(\"x\".trim)", true},
+    {"E0229", "struct S:\n    a: i64\n    fn g(self) -> i64:\n        return 1\nfn f() -> i64:\n    return S.g()\n"},
+    {"E0230", "| print(true + false)"},
+    {"E0231", "| print(\"a\" + \"b\")"},
+    {"E0232", "| if 1:\n    print(1)"},
+    {"E0234", "struct S:\n    a: i64\nfn f() -> S:\n    return .{}\n"},
+    {"E0235", "struct S:\n    a: i64\nfn f() -> S:\n    return .{ a: 1, a: 2 }\n"},
+    {"E0236", "| let a = .{ x: 1 }"},
+    {"E0237", "enum E:\n    A\nfn f() -> E:\n    return E.B\n"},
+    {"E0238", "| region r:\n    print(r)"},
+    {"E0239", "enum E:\n    A\n    B\nfn f(e: E):\n    match e:\n        A -> print(1)\n"},
+    {"E0239", "fn f(e: ?i64):\n    match e:\n        none -> print(1)\n"},
+    {"E0239", "fn f(e: i64):\n    match e:\n        1 -> print(1)\n"},
+    {"E0239", "enum E:\n    A\n    B\nfn f(e: E):\n    match e:\n        A -> print(1)\n        B if 1 > 2 -> print(2)\n"},
+    {"E0240", "fn f(e: bool):\n    match e:\n        _ -> print(1)\n        true -> print(2)\n"},
+    {"E0241", "fn f(e: bool):\n    match e:\n        1 -> print(1)\n        _ -> print(2)\n"},
+    {"E0243", "| let a = 1\na = 2", true},
+    {"E0243", "| let a = [1]\na.append(2)", true},
+    {"E0244", "fn f(a: i64):\n    a = 2\n"},
+    {"E0245", "fn f(a: view List<i64>):\n    a.append(2)\n"},
+    {"E0246", "| 1 = 2"},
+    {"E0247", "fn g(a: inout i64):\n    a = 1\nfn f():\n    var x = 0\n    g(x)\n", true},
+    {"E0248", "fn g(a: i64):\n    print(a)\nfn f():\n    var x = 0\n    g(inout x)\n", true},
+    {"E0249", "fn f(a: i64) -> i64:\n    if a > 1:\n        return 1\n"},
+    {"E0250", "pub fn f():\n    return 1\n"},
+    {"E0251", "pub fn f() -> i64:\n    return\n"},
+    {"E0252", "| break"},
+    {"E0253", "| 1 + 2"},
+    {"E0255", "| let a: u8 = 256"},
+    {"E0255", "| let a: i8 = -129"},
+    {"E0255", "| let a = 99999999999999999999"},
+    {"E0256", "| let a = 0x_"},
+    {"E0257", "| let a = \"\\q\""},
+    {"E0258", "| for x in true:\n    print(x)"},
+    {"E0259", "| for x in 5:\n    print(x)"},
+    {"E0260", "| let a = Map<f64, i64>.new()"},
+    {"E0261", "let A = [1]\n"},
+    {"E0262", "let A = 1 / 0\n"},
+    {"E0262", "let A: u64 = 18446744073709551615 + 1\n"},
+    {"E0263", "let A = B\nlet B = A\n"},
+    {"E0264", "struct S:\n    a: ?S\n"},
+    {"E0264", "struct S:\n    a: T\nstruct T:\n    b: [S; 2]\n"},
+    {"E0265", "fn f(a: view List):\n    return\n"},
+    {"E0266", "fn f(a: [i64]):\n    return\n", true},
+    {"E0267", "fn f(a: i64 ! str):\n    return\n"},
+    {"E0268", "fn f(a: Bananas):\n    return\n"},
+    {"E0269", "struct S:\n    a: i64\nfn f():\n    let a = S\n"},
+    {"E0270", "import std.fs\nfn f():\n    fs.bananas()\n"},
+    {"E0271", "enum E:\n    A\nfn g() -> i64 ! E:\n    return 1\nfn f():\n    let a = g() catch:\n        print(1)\n"},
+    {"E0274", "pub fn main() -> i64:\n    return 1\n"},
+    {"E0275", "struct S:\n    a: i64\n    fn drop(self: view S):\n        return\n"},
+    {"E0276", "struct S:\n    a: i64\n    fn drop(self: inout S):\n        return\nfn f(s: view S):\n    let t = s.copy()\n"},
+    {"E0277", "fn f() -> str ! str:\n    return \"x\"\n"},
+    {"E0278", "| let (a, b) = (1, 2, 3)"},
+    {"E0280", "| let a = print(1)"},
+    {"E0281", "| let a"},
+    {"E0282", "| let a = \"abc\"[0]"},
+    {"E0283", "| print([1] == [1])"},
+    {"E0284", "| region r:\n    let a = 1 using r"},
+    {"E0285", "| let a = List<i64>.new() using 5"},
+    {"E0286", "struct S:\n    a: i64\n    fn drop(self: inout S):\n        return\nfn f(s: inout S):\n    s.drop()\n"},
+    {"E0287", "struct S:\n    a: i64\n    fn g() -> i64:\n        return 1\nfn f(s: view S) -> i64:\n    return s.g()\n"},
+    {"E0289", "| let a = 0..3"},
+    {"E0290", "struct S:\n    a: i64\nfn f() -> S:\n    return S(1)\n"},
+    {"E0291", "enum E:\n    A(x: i64)\n    B(x: i64)\nfn f(e: E):\n    match e:\n        A(x), B(y) -> print(1)\n"},
+    {"E0292", "fn f(m: view Map<String, i64>):\n    for k in m:\n        print(1)\n"},
+    {"E0293", "| let a = 1\nprint(a == none)"},
+    {"E0294", "fn f(a: ?str):\n    print(a.len)\n"},
+    {"E0295", "| let a = 1\nprint(a.b)"},
+    {"E0296", "fn f(m: view Map<String, i64>):\n    print(m[\"a\"])\n"},
+    {"E0297", "| let a = 1\nprint(a[0])"},
+    {"E0298", "enum E:\n    A\nfn f() -> E:\n    return E.{ a: 1 }\n"},
+    {"E0299", "| let a = u8(1)\nprint(-a)"},
+};
+
+void rejected() {
+    std::set<std::string> tested;
+    for (const Rejected& r : kRejected) {
+        const std::string text = std::string_view(r.text).starts_with("| ") ? body(r.text + 2) : r.text;
+        const Checked c = checked(text);
+        if (c.codes != r.code) std::printf("in:\n%s%s", text.c_str(), c.shown.c_str());
+        CHECK_SAME(c.codes, r.code);
+        if (r.fix_helps) CHECK_SAME(checked(c.fixed).shown, "");
+        tested.insert(r.code);
+    }
+    CHECK_SAME(checked("fn a():\n    return\n", {}, true).codes, "E0272");
+    CHECK_SAME(checked("fn main():\n    return\n", {}, true).codes, "E0273");
+    tested.insert({"E0272", "E0273", "E0208"}); // E0208: see modules()
+    for (const CodeInfo& m : kMessages)
+        if (m.code.starts_with("E02") && !tested.contains(std::string(m.code))) {
+            std::printf("no test for %.*s\n", static_cast<int>(m.code.size()), m.code.data());
+            CHECK(false);
+        }
+}
+
+void modules() {
+    const Files files{{"shapes.gijk", "import tools.math\n"
+                                      "pub struct Box:\n    pub w: i64\n    h: i64\n"
+                                      "    pub fn new(w: i64) -> Box:\n        return .{ w: w, h: math.twice(w) }\n"
+                                      "    pub fn area(self) -> i64:\n        return self.w * self.h\n"
+                                      "pub enum Kind:\n    Small\n    Big(n: i64)\n"
+                                      "pub let SIZE = 4\n"
+                                      "fn hidden() -> i64:\n    return 1\n"},
+                      {"tools/math.gijk", "import shapes\npub fn twice(n: i64) -> i64:\n    return n * 2\n"}};
+    const auto codes = [&](const std::string& lines) { return checked("import shapes\n" + body(lines), files).codes; };
+    CHECK_SAME(codes("let b = shapes.Box.new(shapes.SIZE)\nprint(b.area() + b.w)"), "");
+    CHECK_SAME(codes("let k = shapes.Kind.Big(1)\nmatch k:\n    Small -> print(1)\n    shapes.Kind.Big(n) -> print(n)"), "");
+    CHECK_SAME(codes("print(shapes.hidden())"), "E0208");
+    CHECK_SAME(codes("print(shapes.Box.new(1).h)"), "E0208");
+    CHECK_SAME(codes("let b = shapes.Box.{ w: 1, h: 2 }"), "E0208");
+    CHECK_SAME(codes("print(shapes.SIZES)"), "E0202");
+    CHECK_SAME(checked("import tools.math\nfn f():\n    print(math.twice(2))\n", files).codes, "");
+}
+
+// The message must say where the needed type comes from.
+void messages() {
+    CHECK_SAME(checked("fn area(width: i64) -> i64:\n    return width\n\npub fn main():\n    let name = \"Ada\"\n    print(area(name))\n").shown,
+               "error[E0210]: expected `i64`, but this is `str`\n"
+               "  --> main.gijk:6:16\n"
+               "   |\n"
+               " 1 | fn area(width: i64) -> i64:\n"
+               "   |                --- note: `i64` is needed because of this\n"
+               " 5 |     let name = \"Ada\"\n"
+               "   |                ----- note: it became `str` here\n"
+               " 6 |     print(area(name))\n"
+               "   |                ^^^^ this is `str`\n"
+               "   = help: change one of the two places so that both have the same type\n");
+    CHECK_SAME(checked("fn show(a, b):\n    print(\"{a} {b}\")\n\npub fn main():\n    show(1, true)\n    show(\"x\", true)\n").shown,
+               "error[E0222]: this call gives `str` for `a`, but an earlier call gives `i64`\n"
+               "  --> main.gijk:6:10\n"
+               "   |\n"
+               " 5 |     show(1, true)\n"
+               "   |          - note: the first call decides that `a` is `i64`\n"
+               " 6 |     show(\"x\", true)\n"
+               "   |          ^^^ this is `str`\n"
+               "   = help: write the types you want: `fn show(a: i64, b: bool):`\n");
+}
+
+// Broken programs must give messages, not crashes.
+void random_programs() {
+    const std::string text = check::read("sema/tour.gijk");
+    std::vector<std::string> words;
+    for (std::size_t i = 0; i < text.size();) {
+        std::size_t end = i + 1;
+        if (std::isalnum(static_cast<unsigned char>(text[i])))
+            while (end < text.size() && (std::isalnum(static_cast<unsigned char>(text[end])) || text[end] == '_')) ++end;
+        words.push_back(text.substr(i, end - i));
+        i = end;
+    }
+    std::mt19937 random(7);
+    const auto pick = [&] { return random() % words.size(); };
+    std::size_t parsed = 0;
+    for (int round = 0; round < 1500; ++round) {
+        std::vector<std::string> changed = words;
+        for (int i = 0; i < 2; ++i) { // two words become other words of the file
+            const std::size_t at = pick();
+            if (words[at] == " " || words[at] == "\n") continue;
+            std::size_t from = pick();
+            while (std::isalnum(static_cast<unsigned char>(words[at][0])) != std::isalnum(static_cast<unsigned char>(words[from][0]))) from = pick();
+            if (words[from] != "\n" && words[from] != " ") changed[at] = words[from];
+        }
+        std::string all;
+        for (const std::string& w : changed) all += w;
+        const Checked c = checked(all);
+        if (c.codes.find("E00") == std::string::npos && c.codes.find("E01") == std::string::npos) ++parsed;
+    }
+    CHECK(parsed > 400); // most of them must get past the parser, or this tests nothing
+}
+
+} // namespace
+
+int main() {
+    accepted();
+    inferred_types();
+    smart_casts();
+    rejected();
+    modules();
+    messages();
+    random_programs();
+    return check::result();
+}
