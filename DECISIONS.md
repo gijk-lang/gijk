@@ -147,6 +147,19 @@ Choices where the plan says nothing:
 | A struct with a `drop` function moves, also when all its fields are plain. | Otherwise `drop` would run twice. |
 | Codes E0310 to E0314 belong to moves. | E0301 to E0305 are the five memory rules. |
 
+## Step 2.3: Runtime
+
+| Decision | Reason |
+| :--- | :--- |
+| `gijk_rt.h` has macros that write one struct and its functions for each type. | A debugger then shows real types, and no `void *` can hide a mistake. |
+| `Map` keeps its entries together, in a second array next to the hash table. Removing one moves the last entry to its place. | Going through a map is as fast as going through a list, and it needs no iterator type. |
+| A `String` with capacity 0 points at a literal. It copies the text when it grows. | "A literal becomes a `String` without allocating" (SPEC 3.4). |
+| `drop` still runs for items of a list in a region; only giving memory back does nothing there. | A `drop` function may do more than free memory. |
+| A stop prints to the error output and ends with exit code 101. A hook can replace the message. | Different from 1, which means that `main` returned an error. |
+| Floats show as few digits as give the same number back, and always a `.` or an exponent. | As in Python: `0.1`, `1.0`, `1e-07`. |
+| Without an operating system, the host sets the heap, the output and the hash key. | The header cannot know them there. |
+| `GijkStackRegion` is tested in C only. Before the language offers it, check its memory against the aliasing rules of C. | Its bytes are declared as `char`, and strict compilers may treat other types in them as separate. |
+
 ## Later
 
 - Turn text into numbers. The plan has no function for it.
