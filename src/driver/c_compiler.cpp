@@ -75,6 +75,9 @@ CompileResult compile_c(const TempFolder& folder, std::string_view code, const f
     command.push_back(source.string());
     command.emplace_back("-o");
     command.push_back(program.string());
+#ifdef __linux__
+    command.emplace_back("-fstack-clash-protection"); // a large function cannot step over the end of the stack
+#endif
 #ifndef _WIN32
     command.emplace_back("-lm");
 #endif

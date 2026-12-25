@@ -13,7 +13,7 @@ GIJK, CC = pathlib.Path(sys.argv[1]).resolve(), sys.argv[2]
 ONLY = sys.argv[3] if len(sys.argv) > 3 else ""
 HERE = pathlib.Path(__file__).resolve().parent
 WINDOWS, MAC = os.name == "nt", sys.platform == "darwin"
-WARNINGS = ["-Wall", "-Wextra", "-Werror", "-Wno-unused", "-Wno-type-limits", "-Wno-missing-field-initializers", "-Wno-unknown-warning-option", "-Wno-psabi", "-Wno-maybe-uninitialized"]
+WARNINGS = ["-Wall", "-Wextra", "-Werror", "-Wno-unused", "-Wno-type-limits", "-Wno-missing-field-initializers", "-Wno-unknown-warning-option", "-Wno-psabi", "-Wno-cast-function-type", "-Wno-infinite-recursion", "-Wno-maybe-uninitialized"]
 MODES = {"O3": ["-O3"], "O0 with sanitizers": ["-O0", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]}
 
 def standard():
@@ -53,6 +53,8 @@ def check(folder, name, want, temp, flag):
             problems.append(f"{name}, {mode}: still running after 60 seconds")
             continue
         got = text(ran.stdout), text(ran.stderr), ran.returncode
+        if "\n  --> " not in want[1]: # the place of a full stack is not known with every compiler
+            got = got[0], re.sub(r"^  --> .*\n", "", got[1], flags=re.M), got[2]
         for what, g, w in zip(("output", "error output", "exit code"), got, want):
             if g != w: problems.append(f"{name}, {mode}: wrong {what}\n--- got ---\n{g}\n--- want ---\n{w}\n-----------")
     return problems

@@ -7,6 +7,9 @@
 #ifndef GIJK_RT_H
 #define GIJK_RT_H
 
+#if defined(__linux__) && !defined(_DEFAULT_SOURCE)
+#define _DEFAULT_SOURCE // before the first header: -std=c23 hides sigaltstack otherwise
+#endif
 #include <float.h>
 #include <limits.h>
 #include <stddef.h>
@@ -22,7 +25,10 @@
 #include <stdlib.h>
 #include <string.h>
 #if defined(__linux__) || defined(__APPLE__)
+#include <signal.h>
 #include <sys/random.h>
+#include <sys/resource.h>
+#include <unwind.h>
 #endif
 #ifdef _WIN32
 #include <fcntl.h>
@@ -71,7 +77,7 @@ typedef struct GijkStr {
 
 typedef struct GijkTrap {
     const char *message;
-    const char *file;
+    const char *file; // null when the place is not known
     uint32_t line;
 } GijkTrap;
 
@@ -86,7 +92,8 @@ GIJK_SHARED GijkTrapHook gijk_trap_hook = nullptr;
     if (gijk_trap_hook != nullptr) {
         gijk_trap_hook(&trap);
     } else {
-        fprintf(stderr, "stopped: %s\n  --> %s:%lu\n", trap.message, trap.file, (unsigned long)trap.line);
+        fprintf(stderr, "stopped: %s\n", trap.message);
+        if (trap.file != nullptr) fprintf(stderr, "  --> %s:%lu\n", trap.file, (unsigned long)trap.line);
     }
     _Exit(101);
 #else
@@ -1074,10 +1081,96 @@ GIJK_FN int64_t gijk_read_file(GijkStr path, GijkString *out, const char *file, 
 
 // ---- Start and end of a program ----
 
-GIJK_FN void gijk_start(void) {
+// A function that may call itself, also through others.
+typedef struct GijkFunction {
+    void (*code)(void);
+    const char *file;
+    uint32_t line;
+} GijkFunction;
+
+// Running out of stack: the system notices it, so normal calls cost nothing. Only then is the place looked up.
+#define GIJK_OUT_OF_STACK "the program ran out of stack, because functions call each other too many times"
+
+#if defined(__linux__) || defined(__APPLE__)
+GIJK_SHARED struct {
+    const GijkFunction *functions;
+    size_t count;
+    uintptr_t low, high; // the stack
+    struct sigaction before[2];
+} gijk_stack;
+GIJK_SHARED char gijk_signal_stack[65536]; // the normal one is full when it is needed
+
+typedef struct GijkFrames {
+    const GijkFunction *found;
+    int left;
+} GijkFrames;
+
+GIJK_COLD _Unwind_Reason_Code gijk_look_at_frame(struct _Unwind_Context *context, void *data) {
+    GijkFrames *frames = data;
+    const uintptr_t start = (uintptr_t)_Unwind_GetRegionStart(context);
+    for (size_t i = 0; i < gijk_stack.count; ++i)
+        if ((uintptr_t)gijk_stack.functions[i].code == start) frames->found = &gijk_stack.functions[i];
+    return frames->found != nullptr || --frames->left == 0 ? _URC_END_OF_STACK : _URC_NO_REASON;
+}
+GIJK_COLD void gijk_on_signal(int number, siginfo_t *info, void *) {
+    const uintptr_t at = (uintptr_t)info->si_addr;
+    if (at < gijk_stack.low || at >= gijk_stack.high) {
+        // Something else: whoever was there before gets it, because the same signal comes again.
+        sigaction(number, &gijk_stack.before[number == SIGBUS], nullptr);
+        return;
+    }
+    GijkFrames frames = {nullptr, 100};
+    _Unwind_Backtrace(gijk_look_at_frame, &frames);
+    gijk_trap(GIJK_OUT_OF_STACK, frames.found == nullptr ? nullptr : frames.found->file, frames.found == nullptr ? 0 : frames.found->line);
+}
+GIJK_FN void gijk_watch_stack(const GijkFunction *functions, size_t count) {
+    struct rlimit size;
+    if (getrlimit(RLIMIT_STACK, &size) != 0 || size.rlim_cur == RLIM_INFINITY) return;
+    const uintptr_t here = (uintptr_t)__builtin_frame_address(0);
+    if (size.rlim_cur >= here - 65536) return;
+    gijk_stack.functions = functions;
+    gijk_stack.count = count;
+    gijk_stack.high = here;
+    gijk_stack.low = here - (uintptr_t)size.rlim_cur - 65536; // with the guard pages below it
+    stack_t old;
+    if (sigaltstack(nullptr, &old) != 0) return;
+    if ((old.ss_flags & SS_DISABLE) != 0) { // sanitizers bring their own
+        const stack_t own = {.ss_sp = gijk_signal_stack, .ss_size = sizeof gijk_signal_stack};
+        if (sigaltstack(&own, nullptr) != 0) return;
+    }
+    struct sigaction action = {0};
+    action.sa_sigaction = gijk_on_signal;
+    action.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    sigaction(SIGSEGV, &action, &gijk_stack.before[0]);
+    sigaction(SIGBUS, &action, &gijk_stack.before[1]);
+}
+#elif defined(_WIN32)
+// Two functions of Windows, written here because windows.h defines thousands of short names.
+typedef struct GijkException {
+    const struct { unsigned long code; } *record;
+    void *context;
+} GijkException;
+__declspec(dllimport) void *__stdcall SetUnhandledExceptionFilter(long(__stdcall *)(GijkException *));
+__declspec(dllimport) int __stdcall SetThreadStackGuarantee(unsigned long *);
+
+GIJK_COLD long __stdcall gijk_on_exception(GijkException *e) {
+    if (e->record->code == 0xC00000FD) gijk_trap(GIJK_OUT_OF_STACK, nullptr, 0);
+    return 0; // Windows goes on as usual
+}
+GIJK_FN void gijk_watch_stack(const GijkFunction *, size_t) {
+    unsigned long spare = 65536; // for the message
+    SetThreadStackGuarantee(&spare);
+    SetUnhandledExceptionFilter(gijk_on_exception);
+}
+#else
+GIJK_FN void gijk_watch_stack(const GijkFunction *, size_t) {}
+#endif
+
+GIJK_FN void gijk_start(const GijkFunction *functions, size_t count) {
 #ifdef _WIN32
     _setmode(_fileno(stdout), _O_BINARY); // a line ends in "\n" everywhere
 #endif
+    gijk_watch_stack(functions, count);
 }
 // The exit code of a program that did its work. It is 1 when its output could not be written, such as on a full disk.
 GIJK_FN int gijk_finish(void) {

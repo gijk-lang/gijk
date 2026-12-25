@@ -1,0 +1,12 @@
+// The stack ends in a function that calls itself through another one.
+fn depth(n: i64) -> i64:
+    if n == 0:
+        return 0
+    return 1 + deeper(n - 1)
+
+fn deeper(n: i64) -> i64:
+    return 1 + depth(n)
+
+pub fn main():
+    print("{depth(1000)}")
+    print("{depth(1000000000)}")
