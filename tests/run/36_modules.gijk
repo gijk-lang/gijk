@@ -1,0 +1,9 @@
+import parts.helpers
+import parts.deep.names
+
+pub fn main():
+    var c = helpers.Counter.new()
+    c.add(helpers.twice(4))
+    c.add(helpers.LARGE)
+    print("{c.total} {c.steps_done()} {names.name()}")
+    print("{helpers.greeting()} {names.twice(5)}")

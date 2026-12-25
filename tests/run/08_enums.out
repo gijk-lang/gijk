@@ -1,0 +1,7 @@
+Shape.Circle(r: 2.0) 12.0
+Shape.Rect(w: 2.0, h: 4.5) 9.0
+Shape.Empty 0.0
+Color.Red false
+Color.Green true
+Color.Blue false
+Color.Red false

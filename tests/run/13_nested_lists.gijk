@@ -1,0 +1,32 @@
+fn identity(n: usize) -> List<List<i64>>:
+    var rows = List<List<i64>>.new()
+    for i in 0..n:
+        var row = List<i64>.with_capacity(n)
+        for j in 0..n:
+            if i == j:
+                row.append(1)
+            else:
+                row.append(0)
+        rows.append(row)
+    return rows
+
+fn multiply(a: view List<List<i64>>, b: view List<List<i64>>) -> List<List<i64>>:
+    var out = List<List<i64>>.new()
+    for i in 0..a.len:
+        var row = List<i64>.new()
+        for j in 0..b[0].len:
+            var sum = 0
+            for k in 0..b.len:
+                sum += a[i][k] * b[k][j]
+            row.append(sum)
+        out.append(row)
+    return out
+
+pub fn main():
+    var m = identity(3)
+    m[0][2] = 5
+    m[2][1] = 7
+    print("{m}")
+    let p = multiply(m, m)
+    for row in p:
+        print("{row}")

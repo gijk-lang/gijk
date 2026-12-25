@@ -18,6 +18,11 @@ pub enum FileError:
 pub enum AllocError:
     OutOfMemory
 
+// An error that is only a message for people. In a function that returns `T ! Error`, every other error turns into one.
+// Good for scripts and for `main`. A library names its own error type, so that callers can tell errors apart.
+pub struct Error:
+    pub message: String
+
 // Reads a whole file. `std.fs` and `std.io` offer it.
 pub fn read_text_file(path: str) -> String ! FileError:
     var text = String.new()

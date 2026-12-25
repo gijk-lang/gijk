@@ -1,0 +1,6 @@
+pub fn main():
+    let xs = [100, 300]
+    for x in xs:
+        // Only small numbers fit.
+        let small = u8(x)
+        print("{small}")

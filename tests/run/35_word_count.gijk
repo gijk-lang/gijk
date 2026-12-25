@@ -1,0 +1,14 @@
+import std.fs
+
+fn count_words(path) -> Map<String, i64> ! FileError:
+    var counts = Map<String, i64>.new()
+    let text = try fs.read_text(path)
+    for line in text.lines():
+        for word in line.split():
+            counts.add(word, 1)
+    return counts
+
+pub fn main() -> void ! FileError:
+    for (word, n) in try count_words("book.txt"):
+        if n > 100:
+            print("{word}: {n}")

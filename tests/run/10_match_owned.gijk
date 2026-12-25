@@ -1,0 +1,30 @@
+// Values that own memory move out of an enum, and a guard can put them back.
+enum Item:
+    Text(value: String)
+    Pair(left: String, right: String)
+    Number(n: i64)
+
+fn make(text: str, n: i64) -> Item:
+    if n > 0:
+        return Item.Number(n)
+    if text.contains("+"):
+        return Item.Pair("a", "b")
+    return Item.Text(text.copy())
+
+fn describe(text: str, n: i64) -> String:
+    return match make(text, n):
+        Text(value) if value.len > 5 -> "long {value}"
+        Text(value) -> value
+        Pair(left, right) -> "{left}+{right}"
+        Number(x) -> "{x}"
+
+pub fn main():
+    print("{describe("short", 0)}")
+    print("{describe("much longer", 0)}")
+    print("{describe("+", 0)}")
+    print("{describe("", 42)}")
+    let item = Item.Pair("x", "y")
+    match item:
+        Pair(left, _) -> print("left is {left}")
+        _ -> print("something else")
+    print("{item}")

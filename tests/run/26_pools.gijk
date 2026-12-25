@@ -1,0 +1,30 @@
+struct Node:
+    name: String
+    next: ?Handle<Node>
+
+pub fn main():
+    var nodes = Pool<Node>.new()
+    let c = nodes.insert(Node.{ name: "c", next: none })
+    let b = nodes.insert(Node.{ name: "b", next: c })
+    let a = nodes.insert(Node.{ name: "a", next: b })
+    var at: ?Handle<Node> = a
+    while at != none:
+        match nodes.get(at):
+            none:
+                print("gone")
+                at = none
+            node:
+                print("{node.name}")
+                at = node.next
+    let old = nodes.remove(c) ?? return
+    print("removed {old.name}, {nodes.len} left")
+    let d = nodes.insert(Node.{ name: "d", next: none })
+    print("{nodes.get(c) == none} {nodes.get(d) != none} {c == d} {a == a}")
+    match nodes.get_mut(d):
+        none -> print("gone")
+        node -> node.name.push("!")
+    match nodes.get(d):
+        none -> print("gone")
+        node -> print("{node.name}")
+    nodes.clear()
+    print("{nodes.len} {nodes.get(a) == none}")

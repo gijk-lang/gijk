@@ -1,0 +1,91 @@
+// Reads and evaluates "1 + 2 * (3 - 4)".
+enum CalcError:
+    Unexpected(at: usize)
+    DividedByZero
+
+struct Reader:
+    text: String
+    at: usize = 0
+
+    fn peek(self: view Reader) -> str:
+        if self.at < self.text.len:
+            return self.text[self.at..self.at + 1]
+        return ""
+
+    fn skip(self: inout Reader):
+        self.at += 1
+        while self.peek() == " ":
+            self.at += 1
+
+    fn factor(self: inout Reader) -> i64 ! CalcError:
+        if self.peek() == "(":
+            self.skip()
+            let inside = try self.sum()
+            if self.peek() != ")":
+                return CalcError.Unexpected(self.at)
+            self.skip()
+            return inside
+        var n = 0
+        let start = self.at
+        while true:
+            let digit = value_of(self.peek()) ?? break
+            n = n * 10 + digit
+            self.at += 1
+        if self.at == start:
+            return CalcError.Unexpected(self.at)
+        self.at -= 1
+        self.skip()
+        return n
+
+    fn product(self: inout Reader) -> i64 ! CalcError:
+        var left = try self.factor()
+        while true:
+            match self.peek():
+                "*":
+                    self.skip()
+                    left *= try self.factor()
+                "/":
+                    self.skip()
+                    let right = try self.factor()
+                    if right == 0:
+                        return CalcError.DividedByZero
+                    left /= right
+                _:
+                    return left
+
+    fn sum(self: inout Reader) -> i64 ! CalcError:
+        var left = try self.product()
+        while true:
+            let op = self.peek()
+            if op != "+" and op != "-":
+                return left
+            let plus = op == "+"
+            self.skip()
+            let right = try self.product()
+            if plus:
+                left += right
+            else:
+                left -= right
+
+fn value_of(digit: str) -> ?i64:
+    let digits = "0123456789"
+    if digit == "":
+        return none
+    for i in 0..10:
+        if digits[i..i + 1] == digit:
+            return i64(i)
+    return none
+
+fn calculate(text: str) -> i64 ! CalcError:
+    var reader = Reader.{ text: text.copy() }
+    let result = try reader.sum()
+    if reader.at < text.len:
+        return CalcError.Unexpected(reader.at)
+    return result
+
+pub fn main():
+    for line in ["1 + 2 * 3", "(1 + 2) * 3", "100 / 7 - 2 * (3 - 10)", "8 / (4 - 4)", "2 + ", "3 x"]:
+        let n = calculate(line) catch |e|:
+            print("{line} -> {e}")
+            continue
+        print("{line} = {n}")

@@ -1,0 +1,27 @@
+fn min_max(xs: view List<i64>) -> (i64, i64):
+    var low = xs[0]
+    var high = xs[0]
+    for x in xs:
+        if x < low:
+            low = x
+        if x > high:
+            high = x
+    return (low, high)
+
+fn named(n: i64) -> (String, i64):
+    return ("n{n}", n * n)
+
+pub fn main():
+    let (low, high) = min_max([4, -2, 9, 0])
+    print("{low} {high}")
+    let (name, square) = named(7)
+    print("{name} {square}")
+    var a = 1
+    var b = 2
+    (a, b) = (b, a + b)
+    (a, b) = (b, a + b)
+    print("{a} {b}")
+    let pairs = [("x", 1), ("y", 2)]
+    for (key, value) in pairs:
+        print("{key}={value}")
+    print("{named(3)} {pairs}")

@@ -1,0 +1,40 @@
+enum ParseError:
+    Empty
+    BadDigit(text: String)
+
+fn digit(s: str) -> i64 ! ParseError:
+    return match s:
+        "0" -> 0
+        "1" -> 1
+        "2" -> 2
+        "":
+            return ParseError.Empty
+        _:
+            return ParseError.BadDigit(s.copy())
+
+fn number(s: str) -> i64 ! ParseError:
+    var n = 0
+    if s.len == 0:
+        return ParseError.Empty
+    for i in 0..s.len:
+        n = n * 10 + try digit(s[i..i + 1])
+    return n
+
+fn check(s: str):
+    let n = number(s) catch |e|:
+        match e:
+            Empty -> print("nothing to read")
+            BadDigit(text) -> print("bad digit {text}")
+        return
+    print("{n}")
+
+pub fn main():
+    check("1201")
+    check("")
+    check("1x")
+    print("{number("zz") catch -1}")
+    print("{number("22") catch |e| 0}")
+    let n = number("9") catch |e|:
+        print("{e}")
+        return
+    print("not here {n}")

@@ -1,0 +1,25 @@
+struct Settings:
+    names: List<String>
+    values: Map<String, String>
+
+fn fill() -> Settings ! AllocError:
+    var names = List<String>.new()
+    var values = Map<String, String>.new()
+    for word in "size=3 color=red size=4".split():
+        var parts = List<String>.new()
+        for part in word.split("="):
+            try parts.try_append(part.copy())
+        let value = parts.pop() ?? "?"
+        let name = parts.pop() ?? "?"
+        let old = try values.try_insert(name.copy(), value)
+        if old == none:
+            names.append(name)
+    var line = String.new()
+    try line.try_push("{names.len}")
+    names.append(line)
+    return Settings.{ names: names, values: values }
+
+pub fn main() -> void ! AllocError:
+    let s = try fill()
+    print("{s.names}")
+    print("{s.values.get("size") ?? "none"} {s.values.get("color") ?? "none"}")

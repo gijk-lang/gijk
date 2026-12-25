@@ -166,6 +166,7 @@ struct Program {
     std::vector<SymId> type_params;
     std::vector<std::vector<TypeId>> type_lists{{}};
     std::uint32_t main = kNoIndex; // index into functions
+    std::uint32_t general_error = kNoIndex; // index into structs
     TypeTable types;
 
     // Fields of a struct type or of one case, with the type arguments filled in.
@@ -179,6 +180,10 @@ struct Program {
     bool is_copy(TypeId t);
     // Can `.copy()` make a second value?
     bool copies(TypeId t, unsigned depth = 0);
+    // Can it be printed?
+    bool shows(TypeId t, unsigned depth = 0);
+    // `Error` of the standard library.
+    bool is_general_error(TypeId t) const { return types.kind(t) == TypeKind::Struct && types.data(t) == general_error; }
 };
 
 // As it is written in a program: "Map<String, i64>".

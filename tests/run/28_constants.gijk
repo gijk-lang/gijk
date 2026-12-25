@@ -1,0 +1,28 @@
+let LIMIT: i64 = 10 * 100
+let NAME = "gijk"
+let RATIO = 2.5
+let EOF = 7
+let MASK: u8 = 0xF0
+
+// Names that mean something in C.
+struct FILE:
+    int: i64
+    NULL: i64
+
+fn double(register: i64) -> i64:
+    let auto = register * 2
+    return auto
+
+fn printf(char: str):
+    print("printf {char}")
+
+pub fn main():
+    print("{LIMIT} {NAME} {RATIO} {EOF} {MASK}")
+    let struct_ = FILE.{ int: 1, NULL: 2 }
+    print("{struct_} {double(4)}")
+    printf("x")
+    let errno = 3
+    let stdout = 4
+    let i = 5
+    for value in 0..1:
+        print("{errno} {stdout} {i} {value}")

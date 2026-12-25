@@ -1,0 +1,41 @@
+struct Pair<A, B>:
+    first: A
+    second: B
+
+    fn second_of(self: view Pair<A, B>) -> view B:
+        return view self.second
+
+struct Stack<T>:
+    items: List<T> = List<T>.new()
+
+    fn push(self: inout Stack<T>, item: T):
+        self.items.append(item)
+
+    fn pop(self: inout Stack<T>) -> ?T:
+        return self.items.pop()
+
+fn first<T>(xs: view List<T>) -> ?view T:
+    return xs.get(0)
+
+fn swap_pair<A, B>(p: Pair<A, B>, a: A, b: B) -> Pair<B, A>:
+    return Pair<B, A>.{ first: b, second: a }
+
+pub fn main():
+    let p = Pair<i64, String>.{ first: 1, second: "one" }
+    print("{p} {p.second_of()}")
+    let q = Pair<String, f64>.{ first: "half", second: 0.5 }
+    print("{q.second_of()} {q}")
+    var numbers = Stack<i64>.{}
+    numbers.push(4)
+    numbers.push(5)
+    print("{numbers.pop() ?? 0} {numbers.items}")
+    var words = Stack<String>.{}
+    words.push("a")
+    words.push("b")
+    print("{words.pop() ?? "none"} {words.items.len}")
+    print("{first([7, 8]) ?? 0}")
+    match first(words.items):
+        none -> print("empty")
+        w -> print("{w}")
+    let r = swap_pair(p, 3, "three")
+    print("{r}")

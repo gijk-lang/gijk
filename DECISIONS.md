@@ -106,8 +106,7 @@ Choices where the plan says nothing:
 
 ## Step 2.1: Names and types
 
-**Open question for the maintainer:** some examples of the plan write `! Error`, a type that fits every error, but no section
-defines it. Until it is decided, `Error` is an unknown name, and a function names its own error type, such as `FileError`.
+Some examples of the plan write `! Error`, but no section defines it. Step 2.4 defines it, see below.
 
 Choices where the plan says nothing:
 
@@ -122,7 +121,7 @@ Choices where the plan says nothing:
 | `self` without a type is `view` of the struct. | The most common case, and it follows the rule above. |
 | `view i64` is the same type as `i64`, and so for all numbers, `bool` and `str`. | Looking at a number and copying it cannot be told apart. |
 | A new local cannot have the name of another local that can still be used. | Avoids mistakes that Python users know well. |
-| `try` needs exactly the error type of the function. | No hidden conversions. |
+| `try` needs the error type of the function, or `Error` (step 2.4). | No other hidden conversions. |
 | An error that is not handled is E0214, also when the result is not used. | An error should never disappear silently. |
 | Reading an element with `[ ]` needs `usize`; a `for` over `0..xs.len` gives it. | No implicit conversions between number types (plan 2.6). |
 | In a pattern, a name after `none` holds the value inside the optional. | The reference program in SPEC 3.6 needs it. |
@@ -160,7 +159,28 @@ Choices where the plan says nothing:
 | Without an operating system, the host sets the heap, the output and the hash key. | The header cannot know them there. |
 | `GijkStackRegion` is tested in C only. Before the language offers it, check its memory against the aliasing rules of C. | Its bytes are declared as `char`, and strict compilers may treat other types in them as separate. |
 
+## Step 2.4: C23 emitter
+
+| Decision | Reason |
+| :--- | :--- |
+| **`Error`** is a struct with a message in the standard library. SPEC has the rules under 3.4. | You left this one to me. It needs no grammar, and `main` can use one error type for everything. |
+| Only `return` of a type that is used after `!` somewhere turns into `Error`. | Returning the wrong struct by mistake must stay an error. |
+| C functions have the module or struct name in front: `words_count_words`, `Account_show`. | Names such as `printf` and `remove` are free in Gijk but not in C. |
+| Loops become `while (true) { if (!c) break; ... }`. | C may assume that other loops end. |
+| Each variable has one name in the whole C function: `i`, `i_2`. | Blocks then need no extra braces, and no name hides another. |
+| A stop in a statement over several lines names the line of the part that failed. | More useful than the first line. |
+| `gijk run` uses `-O1` and `gijk build` uses `-O2`. | Starting soon matters for one, speed for the other. |
+| `gijk` tries `clang`, then `gcc`, then `cc`, with `-std=c23` and then `-std=c2x`. | gcc 13 and older clang only know the second name. |
+| The runtime header is inside the `gijk` program. | One file is enough to install. |
+| A struct shows as `Point.{ x: 1 }`, an enum as `Shape.Circle(r: 2.0)`, and texts inside other values with quotes. | It looks like the code that makes it. |
+| `inout` has no `restrict` in C. | The plan allows it only after Phase 3. |
+
 ## Later
+
+- A function that calls itself without end uses up the stack, and the system then stops the program without a message from
+  Gijk. A handler or a check could say where.
+- Arguments of the command line, and input from the keyboard, for programs.
+- On Windows, set the console to UTF-8.
 
 - Turn text into numbers. The plan has no function for it.
 
