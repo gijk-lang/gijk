@@ -2,7 +2,7 @@
 
 What works now. Updated after every step of the Gijk Master Plan v9.1.
 
-**Current step:** Phase 4. Steps 4.1 to 4.5 are done. Gates 1, 2 and 3 passed on 25 December 2026. For Gate 3, the test programs
+**Current step:** Phase 4. Steps 4.1 to 4.6 are done. Gates 1, 2 and 3 passed on 25 December 2026. For Gate 3, the test programs
 ran
 with the memory sanitizer on Linux, macOS and Windows. The 100,000 generated programs ran on one Linux machine, because CI has no
 Lean; CI repeats the comparison with 150 of them on every system.
@@ -51,7 +51,7 @@ Lean; CI repeats the comparison with 150 of them on every system.
   program with the Gijk file and line. `gijk build --emit-c` writes the C code.
 - `Error`: a general error type that takes in every other error, for `main` and scripts.
 - A function that calls itself without end stops the program with a message and the line of a function in the circle.
-- `tests/run/`: 56 programs with their output. Each one is compiled with clang and gcc, at `-O0` with sanitizers and at `-O3`.
+- `tests/run/`: 52 programs with their output. Each one is compiled with clang and gcc, at `-O0` with sanitizers and at `-O3`.
 - `io.ask` and `io.read_line` for the keyboard and for piped input, `process.args()`, `parse<N>()` for every number type,
   `fixed(n)` for floats, `std.time` and `std.random` (first day). Bad input is always an error that `catch` can handle.
   `tests/test_input.py` sends 1 GB through a pipe with flat memory use, a line of 100 MB, wrong UTF-8, an early end, and
@@ -64,6 +64,10 @@ Lean; CI repeats the comparison with 150 of them on every system.
 - `bench/sort.gijk`: sorting 1,000,000 random `i64` took 78 ms, and 133 ms with `qsort` of C (`bench/sort.c`), as medians of
   11 rounds with clang 18 at `-O2` on 25 December 2026, on a shared cloud machine with 4 cores. With gcc 13 it was 85 and
   138 ms. `qsort` calls a function for every comparison, so this says more about `qsort` than about C.
+- `gijk test`: runs every function with `@test`, each in its own process and several at a time. `std.test` has `equal`,
+  `is_true` and `near` (first weeks). A failed check shows the file, the line and both values, and the exit code is 1.
+  Normal programs have no tests in them. `docs/testing.md` explains it. `tests/std/` has the 47 tests of the standard
+  library as Gijk tests, and `tests/test_gijk_test.py` tests the command itself.
 - `gijk run file.gijk words`: the program gets the words. Options of gijk stand before the file.
 - `gijk build --lib file.gijk`: a header, the C code, a static and a shared library from the functions with `@export_c`. The
   header works as C99 and as C++11. Every function checks its arguments first: null pointers, addresses, lengths, UTF-8, `bool`
@@ -93,12 +97,12 @@ Lean; CI repeats the comparison with 150 of them on every system.
 - `parallel` and async have no checks. They come in Phase 6.
 - A full stack stops the program with a message, but Windows does not get the place, and gcc not always. When the system
   gives a program a stack without a limit, there is no message.
-- Programs cannot read arguments or the keyboard, or turn text into numbers, yet. That is step 4.4.
-- On Windows, `fs.read_text` finds only files whose path has plain English letters.
+- `test.equal` compares numbers, `bool`, texts and simple enums. Structs and lists follow in step 5.2.
+- `gijk test` has no time limit, so a test that never ends must be stopped with Ctrl+C.
 - `gijk fmt` does not split long lines.
 - These parts of the language give E0205, "does not work in this version yet": closures, `parallel`, `comptime`, `contract`,
-  `any`, functions as types, `sandbox` for C libraries, attributes other than `@export_c`, `@c_import` and `@trusted`, 
-  `Set`, `vec`, and the list functions that need closures.
+  `any`, functions as types, `sandbox` for C libraries, attributes other than `@export_c`, `@c_import`, `@trusted` and
+  `@test`, `vec`, and the list functions that need closures.
 - `with` lists are read, but their content is not checked before Phase 6.
 
 ## Build and test
@@ -109,7 +113,7 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-Expected last lines: `100% tests passed`, with 29 tests when clang and gcc are installed.
+Expected last lines: `100% tests passed`, with 35 tests when clang and gcc are installed.
 
 With `sudo apt install zlib1g-dev libsqlite3-dev`, the tests of `@c_import` also use these two C libraries.
 

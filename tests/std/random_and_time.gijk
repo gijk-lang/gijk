@@ -1,0 +1,70 @@
+import std.random
+import std.test
+import std.time
+
+// The same start gives the same numbers, on every system.
+@test
+fn seeded_numbers():
+    var row = Random.seeded(42)
+    var dice = List<i64>.new()
+    for i in 0..12:
+        dice.append(row.between(1, 6))
+    test.equal("{dice}", "[2, 2, 1, 1, 5, 1, 2, 3, 2, 3, 6, 5]")
+    test.equal(row.between(-9223372036854775807 - 1, 9223372036854775807), 247114729376335590)
+    test.equal(row.between(5, 5), 5)
+    test.equal(row.between(3, -3), -3)
+    test.equal(row.float(), 0.20343510930023068)
+    var numbers = List<i64>.new()
+    for i in 1..11:
+        numbers.append(i)
+    row.shuffle(inout numbers)
+    test.equal("{numbers}", "[6, 9, 10, 5, 7, 8, 4, 3, 2, 1]")
+    let names = ["Ada", "Bo", "Cy"]
+    test.equal(row.pick(names) ?? "?", "Ada")
+
+@test
+fn picking_from_nothing():
+    let nobody = List<i64>.new()
+    test.is_true(random.pick(nobody) == none)
+    var row = Random.seeded(1)
+    test.is_true(row.pick(nobody) == none)
+
+// Every number comes about as often as the others.
+@test
+fn fair_dice():
+    var seen = [0, 0, 0, 0, 0, 0]
+    for i in 0..60000:
+        seen[usize(random.between(1, 6)) - 1] += 1
+    for n in seen:
+        test.near(f64(n), 10000.0, 600.0)
+
+@test
+fn floats_from_zero_to_one():
+    for i in 0..1000:
+        let x = random.float()
+        test.is_true(x >= 0.0 and x < 1.0)
+
+@test
+fn shuffling_keeps_everything():
+    var numbers = [1, 2, 3, 4, 5, 6, 7]
+    random.shuffle(inout numbers)
+    numbers.sort()
+    test.equal("{numbers}", "[1, 2, 3, 4, 5, 6, 7]")
+    let one = random.pick(numbers) ?? 0
+    test.is_true(numbers.contains(one))
+
+@test
+fn sleeping_takes_time():
+    let start = time.seconds()
+    time.sleep(0.02)
+    time.sleep(-1.0)
+    let took = time.seconds() - start
+    test.is_true(took >= 0.02 and took < 10.0)
+
+@test
+fn today():
+    let now = time.now()
+    test.is_true(now.year >= 2025)
+    test.is_true(now.month >= 1 and now.month <= 12)
+    test.is_true(now.day >= 1 and now.day <= 31)
+    test.is_true(now.hour < 24 and now.minute < 60 and now.second < 61)

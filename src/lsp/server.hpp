@@ -50,7 +50,6 @@ private:
     void publish(Document& document);
     void show(const std::string& path, Json diagnostics);
     std::optional<std::string> read(const std::string& path) const;
-    std::string root_for(const std::string& path, const std::string& text) const;
     Document* find(const Json& params);
     void send(Json message);
 

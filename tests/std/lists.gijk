@@ -1,0 +1,88 @@
+import std.random
+import std.test
+
+enum Color:
+    Red
+    Green
+
+@test
+fn an_empty_list():
+    var nothing = List<i64>.new()
+    nothing.sort()
+    nothing.reverse()
+    test.equal(nothing.len, 0)
+    test.is_true(nothing.find(1) == none)
+    test.is_true(not nothing.contains(1))
+    test.equal(List<String>.new().join(", "), "")
+
+@test
+fn numbers_in_order():
+    var numbers = [3, -1, 2, 3]
+    numbers.sort()
+    test.equal("{numbers}", "[-1, 2, 3, 3]")
+    test.equal(numbers.find(3) ?? 99, 2)
+    test.is_true(numbers.find(7) == none)
+    test.is_true(numbers.contains(-1))
+    numbers.reverse()
+    test.equal("{numbers}", "[3, 3, 2, -1]")
+    numbers[1..].sort()
+    test.equal("{numbers}", "[3, -1, 2, 3]")
+
+@test
+fn a_fixed_number_of_items():
+    var bytes: [u8; 3] = [200, 7, 100]
+    bytes.sort()
+    test.equal("{bytes}", "[7, 100, 200]")
+    test.is_true(bytes.contains(100))
+
+// Equal items keep their order, and what is not a number comes last.
+@test
+fn floats_in_order():
+    let zero = 0.0
+    var floats = [zero / zero, 0.0, 1.5, -0.0, -1.0 / zero, zero / zero, -2.5]
+    floats.sort()
+    test.equal("{floats}", "[-inf, -2.5, 0.0, -0.0, 1.5, nan, nan]")
+    test.equal(floats.find(0.0) ?? 99, 2)
+    test.is_true(not floats.contains(zero / zero))
+
+@test
+fn texts_in_order():
+    var names = ["Zoe", "ali", "", "Éva", "Ali", "Al"]
+    names.sort()
+    test.equal(names.join("|"), "|Al|Ali|Zoe|ali|Éva")
+    test.equal(names.find("ali") ?? 99, 4)
+    test.is_true(not names.contains("Eva"))
+    names.reverse()
+    test.equal(names.join(", "), "Éva, ali, Zoe, Ali, Al, ")
+    test.equal(["one"].join(", "), "one")
+
+@test
+fn sorting_many_numbers():
+    for size in [15, 16, 17, 1000, 4097]:
+        var numbers = List<i64>.new()
+        var sum = 0
+        for i in 0..size:
+            let n = random.between(-50, 1000)
+            sum += n
+            numbers.append(n)
+        numbers.sort()
+        var last = -51
+        for n in numbers:
+            test.is_true(last <= n)
+            last = n
+            sum -= n
+        test.equal(sum, 0)
+
+@test
+fn looking_for_enums_and_bools():
+    let colors = [Color.Red, Color.Green]
+    test.equal(colors.find(Color.Green) ?? 99, 1)
+    test.is_true(not [true].contains(false))
+
+@test
+fn lists_in_lists():
+    var pairs = [[2, 1], [4, 3]]
+    pairs.reverse()
+    for pair in inout pairs:
+        pair.sort()
+    test.equal("{pairs}", "[[3, 4], [1, 2]]")

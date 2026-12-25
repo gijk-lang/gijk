@@ -1,0 +1,69 @@
+// Every test works in a folder of its own, because the tests run at the same time.
+import std.fs
+import std.test
+
+fn why(e: view FileError) -> String:
+    return match e:
+        NotFound(path) -> "NotFound".copy()
+        NotAllowed(path) -> "NotAllowed".copy()
+        NotText(path) -> "NotText".copy()
+        NotEmpty(path) -> "NotEmpty".copy()
+        DiskFull(path) -> "DiskFull".copy()
+        Failed(path) -> "Failed".copy()
+
+@test
+fn write_and_read() -> void ! Error:
+    try fs.make_dir("t_write")
+    let path = "t_write/é 漢字.txt"
+    try fs.write_text(path, "Салом\n")
+    try fs.append_text(path, "世界")
+    test.equal(try fs.read_text(path), "Салом\n世界")
+    try fs.write_text(path, "")
+    test.equal(try fs.read_text(path), "")
+    try fs.remove(path)
+    test.is_true(not fs.exists(path))
+    try fs.append_text(path, "new")
+    test.equal(try fs.read_text(path), "new")
+    try fs.remove(path)
+    try fs.remove("t_write")
+
+@test
+fn a_missing_file():
+    let text = fs.read_text("t_missing/no.txt") catch |e|:
+        test.equal(why(e), "NotFound")
+        test.equal("{e}", "FileError.NotFound(path: \"t_missing/no.txt\")")
+        return
+    test.is_true(false)
+
+@test
+fn a_missing_folder():
+    fs.write_text("t_missing/no.txt", "x") catch |e|:
+        test.equal(why(e), "NotFound")
+        return
+    test.is_true(false)
+
+@test
+fn a_full_folder_stays() -> void ! Error:
+    try fs.make_dir("t_full/inside/deep")
+    try fs.make_dir("t_full/inside/deep")
+    var said = "nothing".copy()
+    fs.remove("t_full") catch |e|:
+        said = why(e)
+    test.equal(said, "NotEmpty")
+    test.is_true(fs.exists("t_full/inside/deep"))
+    try fs.remove("t_full/inside/deep")
+    try fs.remove("t_full/inside")
+    try fs.remove("t_full")
+
+@test
+fn names_in_order() -> void ! Error:
+    try fs.make_dir("t_names/sub")
+    for name in ["b.txt", "a.txt", ".hidden", "c.md", "sub/d.txt"]:
+        try fs.write_text("t_names/{name}", name)
+    test.equal((try fs.list_dir("t_names")).join("|"), ".hidden|a.txt|b.txt|c.md|sub")
+    test.equal((try fs.glob("t_names/*.txt")).join("|"), "t_names/a.txt|t_names/b.txt")
+    test.equal((try fs.glob("t_names/**/*.txt")).join("|"), "t_names/a.txt|t_names/b.txt|t_names/sub/d.txt")
+    test.equal((try fs.glob("t_names/*.zip")).len, 0)
+    for name in ["b.txt", "a.txt", ".hidden", "c.md", "sub/d.txt", "sub"]:
+        try fs.remove("t_names/{name}")
+    try fs.remove("t_names")

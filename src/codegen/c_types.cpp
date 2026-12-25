@@ -603,6 +603,16 @@ std::string Types::body(TypeId t, std::string_view what, const std::string& name
         start("void", self + " value" + at);
         return "    " + name + "_items(value.items, value.len, file, line);\n";
     }
+    if (what == "check_equal") {
+        start("void", declare(type(t), "got") + ", " + declare(type(t), "want") + at);
+        if (t == type::Str) return "    gijk_check_text(got, want, file, line);\n";
+        const std::string same = types_.kind(t) == TypeKind::Handle ? "gijk_handle_equal(got, want)" : "got == want";
+        std::string out = "    if (" + same + ") return;\n    GijkString text = gijk_string_new(nullptr);\n    gijk_string_push(&text, GIJK_STR(\"the values are not equal\"), file, line);\n";
+        if (program_.shows(t))
+            out += "    gijk_string_push(&text, GIJK_STR(\"\\n  got:      \"), file, line);\n    " + show(t, "&text", "got", here, true) +
+                   "\n    gijk_string_push(&text, GIJK_STR(\"\\n  expected: \"), file, line);\n    " + show(t, "&text", "want", here, true) + '\n';
+        return out + "    gijk_check_failed(&text, file, line);\n";
+    }
     if (what == "find" && k == TypeKind::Slice) {
         const TypeId place = optional(type::Usize);
         const bool text = item == type::String || item == type::Str;

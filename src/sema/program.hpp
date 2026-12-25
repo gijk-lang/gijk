@@ -30,6 +30,7 @@ enum class Builtin : std::uint8_t {
     TextLines, TextSplit, TextTrim, TextContains, TextAsStr, TextPush, TextTryPush,
     PoolInsert, PoolGet, PoolGetMut, PoolRemove,
     RegionReset,
+    TestTrue, TestEqual, TestNear, // std.test
     TextFind, TextStartsWith, TextEndsWith, TextReplace, TextUpper, TextLower, TextParse, FloatFixed,
     RawOf, RawNull, RawIsNull, RawBytes, CText, // rawptr and c_str
     // Only for the standard library. kStdFunctions has them in the same order.
@@ -183,6 +184,8 @@ struct FnDecl {
     std::vector<std::uint32_t> from; // parameters after `from`, as they are written
     bool export_c = false;           // @export_c
     bool trusted = false;            // @trusted
+    bool test = false;               // @test
+    std::optional<Builtin> check;    // a function of std.test
     std::uint32_t header = kNoIndex; // of a C function: index into Program::headers. Its node is only a FnSig
 };
 
