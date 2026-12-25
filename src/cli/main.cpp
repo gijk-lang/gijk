@@ -8,6 +8,7 @@
 #include "fmt/printer.hpp"
 #include "hir/hir.hpp"
 #include "sema/checker.hpp"
+#include "sema/describe.hpp"
 #include "verify/check_program.hpp"
 #include "verify/fix.hpp"
 #include "verify/hir_sanity.hpp"
@@ -324,26 +325,6 @@ private:
             for (const auto& [why, all] : reasons) std::printf("    left out, because %s: %s\n", why.c_str(), all.c_str());
         }
         return silent == 0 ? kDone : kFailed;
-    }
-
-    // The comment lines directly above a place, without the `//`.
-    static std::vector<std::string> comment_above(const Module& m, const SourceFile& file, std::uint32_t start) {
-        std::vector<std::string> out;
-        const std::string_view text = file.text();
-        std::uint32_t next = start;
-        for (std::size_t i = m.tokens.comments.size(); i-- > 0;) {
-            const Comment& c = m.tokens.comments[i];
-            if (c.end > start) continue;
-            const std::string_view gap = text.substr(c.end, next - c.end);
-            if (!c.own_line || gap.find_first_not_of(" \t\r\n") != std::string_view::npos || std::count(gap.begin(), gap.end(), '\n') > 1) break;
-            std::string_view words = text.substr(c.start, c.end - c.start);
-            if (words.ends_with("*/")) words.remove_suffix(2);
-            words.remove_prefix(std::min(words.find_first_not_of("/* \t"), words.size()));
-            while (!words.empty() && (words.back() == ' ' || words.back() == '\r' || words.back() == '\n')) words.remove_suffix(1);
-            if (!words.empty()) out.insert(out.begin(), std::string(words));
-            next = c.start;
-        }
-        return out;
     }
 
     // -Ifolder or -I folder

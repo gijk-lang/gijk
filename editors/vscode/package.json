@@ -1,0 +1,47 @@
+{
+  "name": "gijk",
+  "displayName": "Gijk",
+  "description": "Mistakes, fixes, types and formatting for the Gijk language",
+  "version": "0.1.0",
+  "publisher": "gijk-lang",
+  "license": "Apache-2.0",
+  "repository": { "type": "git", "url": "https://github.com/gijk-lang/gijk" },
+  "engines": { "vscode": "^1.91.0" },
+  "categories": ["Programming Languages", "Formatters"],
+  "main": "./extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "languages": [
+      { "id": "gijk", "aliases": ["Gijk"], "extensions": [".gijk"], "configuration": "./language-configuration.json" }
+    ],
+    "grammars": [{ "language": "gijk", "scopeName": "source.gijk", "path": "./syntaxes/gijk.tmLanguage.json" }],
+    "commands": [{ "command": "gijk.restart", "title": "Gijk: Restart the language server" }],
+    "configuration": {
+      "title": "Gijk",
+      "properties": {
+        "gijk.serverPath": {
+          "type": "string",
+          "default": "gijk-lsp",
+          "scope": "machine-overridable",
+          "description": "Where the program gijk-lsp is. The default works when its folder is in PATH."
+        },
+        "gijk.includeFolders": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Folders with the C headers that @c_import reads, as with `gijk check -Ifolder`."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[gijk]": { "editor.tabSize": 4, "editor.insertSpaces": true, "editor.formatOnSave": true }
+    }
+  },
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": "limited", "description": "Only colours, because a folder can choose which program is started.", "restrictedConfigurations": ["gijk.serverPath", "gijk.includeFolders"] },
+    "virtualWorkspaces": { "supported": "limited", "description": "Only colours." }
+  },
+  "scripts": { "package": "vsce package" },
+  "dependencies": { "vscode-languageclient": "^12.0.0" },
+  "devDependencies": { "@vscode/vsce": "^4.1.0" }
+}

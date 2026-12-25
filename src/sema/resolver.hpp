@@ -23,7 +23,7 @@ public:
         : sources_(sources), names_(names), diag_(diag), program_(program), read_(std::move(read)), read_header_(std::move(read_header)) {}
 
     // Reads the main file and everything it imports, and declares all names.
-    void load(FileId main);
+    void load(FileId main, std::optional<std::string> root = std::nullopt);
 
     // ---- Also used for the code inside functions ----
 
