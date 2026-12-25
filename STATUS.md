@@ -37,7 +37,7 @@ What works now. Updated after every step of the Gijk Master Plan v9.1.
   checker follows `check` in `proofs/Model.lean` case by case. The four programs of `proofs/Needed.lean` are rejected.
 - `from` can be left out when only one parameter can give the result its memory.
 - `tests/model_diff/`: gijk and the Lean model gave the same verdict on 100,000 generated programs on 25 December 2026. The
-  34,724 accepted ones ran with sanitizers and without a report. Every test run repeats this with 150 programs.
+  34,523 accepted ones ran with sanitizers and without a report. Every test run repeats this with 150 programs.
 - `src/verify/hir_sanity.cpp`: checks the memory rules and every drop once more just before C is written.
 - `tests/too_strict/`: safe programs that gijk rejects, each with the reason.
 - `inout` parameters are `restrict` in the C code.

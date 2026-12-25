@@ -24,6 +24,7 @@ in one function. Only one, so that no other mistake hides it.
 in the sample too: `inout` arguments that outlive moved ones, `inout` arguments from different regions, the reset of a
 region that was lent, a reset while a shorter-lived region is open, overlap in one call, and a missing `from`.
 
-**What it does not cover.** The model has one kind of value, a list of lists, and no fields, closures, maps, texts, `break`,
+**What it does not cover.** It trusts the checker of types that nothing changes through a view, and that was wrong once: see
+`tests/unsound/change_through_view.gijk`. The model has one kind of value, a list of lists, and no fields, closures, maps, texts, `break`,
 early `return` or errors. Programs never move a value out of an `inout` parameter and never pass "no region" as a region,
 because Gijk has no words for either. `tests/test_regions.cpp` covers the rest by hand.

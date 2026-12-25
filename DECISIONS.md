@@ -239,6 +239,17 @@ Closures do not exist yet, so "closure captures count" in rule 3 has no test. It
 | On Windows the tests run the sanitizer with `handle_segv=0`. | It would report a full stack before the runtime can. Uses of freed memory are reported as before. |
 | `gijk run --sanitize` on Windows needs the folder of the sanitizer DLL of clang in `PATH`. The tests find it themselves. | clang does not link the sanitizer into the program there. |
 
+### The first hole: a change through a view
+
+On 25 December 2026, before any release, the compiler accepted `var ys = xs` followed by `ys.append(...)`, where `xs` is a
+`view`. The caller could then read freed memory (`tests/unsound/change_through_view.gijk`). The mistake was in the checker of
+types, `src/sema/checker.cpp`: it asked if the variable was a `var`, and not if it only looks at something. The Lean model cannot
+see this, because it has no way to write a change through a view. Two places refuse it now: the checker of types (E0245), and
+`hir_sanity`, which looks for it once more just before C is written.
+
+When a copy is suggested for `let v = view xs[0]`, the new line is `let v = xs[0].copy()`: the copy is a value of its own, and
+can be given away.
+
 ## Later
 
 - The Lean model has no struct fields, maps, texts, `break` or early `return`; step 3.3 tests them only by hand. Rahmatulloh
