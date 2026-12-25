@@ -2,7 +2,7 @@
 
 What works now. Updated after every step of the Gijk Master Plan v9.1.
 
-**Current step:** 1.4 (Formatter and speed), Phase 1.
+**Current step:** 2.1 (Names and types), Phase 2. Gate 1 passed on 25 December 2026.
 
 ## Works
 
@@ -16,11 +16,15 @@ What works now. Updated after every step of the Gijk Master Plan v9.1.
 - `src/frontend/lexer.hpp`: turns a file into tokens and comments. `:` blocks and `{ }` blocks give the same tokens. It
   reports 21 kinds of mistakes (E0001 to E0021), each with a help line, and goes on after each one.
 - `src/frontend/parser.hpp`: turns the tokens into a tree (`src/frontend/ast.hpp`) for the whole grammar of SPEC 3.1. It
-  reports 28 kinds of mistakes (E0101 to E0128), shows several in one run, and stops at 1,000 levels of nesting.
+  reports 29 kinds of mistakes (E0101 to E0129), shows several in one run, and stops at 1,000 levels of nesting.
 - `tests/syntax/`: files that must be accepted and files that must be rejected. The parser and `tools/gijk_parse.py` agree on
   all of them, and on 1,000 randomly changed programs in every test run.
 - `gijk fmt [--check] [files or folders]`: writes files with `:` blocks, 4 spaces and one blank line between declarations, and
   keeps every comment. Running it twice changes nothing. It checks its own result before it writes a file.
+- `gijk check file.gijk`: finds mistakes in a program and the files it imports, without running it.
+- `src/sema/`: modules and imports, declarations in any order, types of locals and of private functions from their use, `?T`
+  with smart casts, `T ! E` with `try`, `catch` and `??`, `match` that covers every value, generic functions and structs, and
+  constants. It reports 94 kinds of mistakes (E0201 to E0299). A type error shows where the needed type comes from.
 - `bench/parse.cpp`: measures lexing plus parsing of 100,000 generated lines on one core. Release builds took 30 to 52 ms
   (medians) on a shared cloud machine, an Intel Xeon at 2.3 GHz, with gcc 13 and clang 18 on 25 December 2026. The gate of
   Phase 1 is 100 ms, the later goal is 20 ms.
@@ -28,10 +32,11 @@ What works now. Updated after every step of the Gijk Master Plan v9.1.
 
 ## Does not work yet
 
-- `gijk` has one command, `fmt`. It cannot compile or run a program yet.
+- Programs do not run yet: that is step 2.4. Using a value after it moved is noticed from step 2.2 on.
 - `gijk fmt` does not split long lines.
-- Only the grammar is checked. Unknown names, wrong types and unknown attributes are not noticed until Phase 2.
-- The values of numbers and text are not checked: `0x_`, a number that is too large, or an unknown `\q` in a text.
+- These parts of the language give E0205, "does not work in this version yet": closures, `parallel`, `comptime`, `contract`,
+  `extern`, `any`, functions as types, every attribute, `Set`, `vec`, and the list functions that need closures.
+- `with` lists are read, but their content is not checked before Phase 6.
 - E0302 has its message and layout, but nothing reports it until the region checker in Phase 3.
 
 ## Build and test
@@ -42,7 +47,7 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-Expected last lines: `100% tests passed`, with 13 tests (11 on Windows).
+Expected last lines: `100% tests passed`, with 14 tests (12 on Windows).
 
 Speed, in a release build:
 

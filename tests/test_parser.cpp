@@ -162,6 +162,14 @@ void messages() {
                "   |              ^^^^^^^^^^^^^^^^ it is not clear what `not` belongs to here\n"
                "   = help: write it like this: `let a = b or not (x.y == z + 1) and c`\n");
     CHECK_SAME(errors("!a == b"), "E0123");
+    CHECK_SAME(parsed("struct S:\n    a: T\n    @cold @receipt(n = g(1))\n    pub fn f():\n        x\n").shown,
+               "error[E0129]: a function inside a struct cannot have an attribute\n"
+               "  --> a.gijk:3:5\n"
+               "   |\n"
+               " 3 |     @cold @receipt(n = g(1))\n"
+               "   |     ^^^^^ `@cold` cannot be here\n"
+               "   = help: write a function outside the struct with `@cold`, and call it from this one\n");
+    CHECK_SAME(parsed("struct S:\n    @a\n    b: T\n").errors, "E0115");
 }
 
 // ---- The two block styles ----

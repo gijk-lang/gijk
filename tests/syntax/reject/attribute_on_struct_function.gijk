@@ -1,0 +1,6 @@
+struct S:
+    a: i32
+
+    @receipt(simd_width = 256)
+    pub fn f(self: view S):
+        x
