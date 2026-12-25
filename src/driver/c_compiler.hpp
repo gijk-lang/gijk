@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace gijk {
 
@@ -39,10 +40,16 @@ struct CompileOptions {
     bool sanitize = false;
 };
 
-enum class CompileResult { Done, NoCompiler, Failed };
+enum class CompileResult { Done, NoCompiler, NoArchiver, Failed };
 
 // `used` becomes the name of the compiler, or the names that were tried.
 CompileResult compile_c(const TempFolder& folder, std::string_view code, const std::filesystem::path& program,
                         const CompileOptions& options, std::string& used);
+
+// Makes a static and a shared library from folder/name.c. `made` becomes their names. The static one is libname.a and the
+// shared one libname.so or libname.dylib; on Windows they are name.lib and name.dll, and programs that use the DLL are
+// built with name.dll.lib.
+CompileResult compile_library(const TempFolder& scratch, const std::filesystem::path& folder, const std::string& name,
+                              const CompileOptions& options, std::string& used, std::vector<std::string>& made);
 
 } // namespace gijk

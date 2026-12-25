@@ -58,7 +58,8 @@ private:
     void imports(std::uint32_t module);
     void declare_all(std::uint32_t module);
     void declare(std::uint32_t module, NodeIdx name, Declared d);
-    void attributes(NodeIdx node, const Ast& ast);
+    // Reads the attributes of a declaration. `f` is null for everything that is not a normal function.
+    void attributes(NodeIdx node, const Ast& ast, FnDecl* f);
     std::vector<TypeId> generics(std::uint32_t module, NodeIdx node);
     std::uint32_t function(std::uint32_t module, NodeIdx node, std::uint32_t owner);
     void signature(FnDecl& f);

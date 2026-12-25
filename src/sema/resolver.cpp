@@ -200,12 +200,20 @@ void Resolver::declare(std::uint32_t module, NodeIdx node, Declared d) {
     diag_.report(msg("E0204"), d.at, {std::string(names_.text(n))}).note(0, it->second.at);
 }
 
-void Resolver::attributes(NodeIdx node, const Ast& tree) {
+void Resolver::attributes(NodeIdx node, const Ast& tree, FnDecl* f) {
     for (const NodeIdx a : tree.children(node)) {
         const NodeIdx n = tree.child(a, 0);
         const std::string word(names_.text(tree.name(n)));
-        if (one_of(word, kAttributes)) not_yet(tree.span(a), '@' + word);
-        else diag_.report(msg("E0209"), tree.span(n), {word});
+        if (word == "export_c") {
+            if (f == nullptr) diag_.report(msg("E0335"), tree.span(a), {'@' + word});
+            else if (f->export_c) diag_.report(msg("E0335", "twice"), tree.span(a), {'@' + word});
+            else if (tree.has(a, flag::Parens)) diag_.report(msg("E0335", "values"), tree.span(a), {'@' + word}).fix(tree.span(a), '@' + word);
+            else f->export_c = true;
+        } else if (one_of(word, kAttributes)) {
+            not_yet(tree.span(a), '@' + word);
+        } else {
+            diag_.report(msg("E0209"), tree.span(n), {word});
+        }
     }
 }
 
@@ -231,10 +239,10 @@ std::vector<TypeId> Resolver::generics(std::uint32_t module, NodeIdx node) {
 
 std::uint32_t Resolver::function(std::uint32_t module, NodeIdx node, std::uint32_t owner) {
     const Ast& tree = ast(module);
-    attributes(tree.child(node, 0), tree);
     if (tree.has(node, flag::Comptime)) not_yet(tree.span(node), "comptime");
     const NodeIdx sig = tree.child(node, 1);
     FnDecl f;
+    attributes(tree.child(node, 0), tree, owner == kNoIndex ? &f : nullptr);
     f.module = module;
     f.node = node;
     f.name = tree.name(tree.child(sig, 0));
@@ -265,7 +273,7 @@ void Resolver::declare_all(std::uint32_t module) {
             break;
         }
         case NodeKind::Struct: {
-            attributes(tree.child(n, 0), tree);
+            attributes(tree.child(n, 0), tree, nullptr);
             StructDecl s;
             s.module = module;
             s.node = n;
@@ -279,7 +287,7 @@ void Resolver::declare_all(std::uint32_t module) {
             break;
         }
         case NodeKind::Enum: {
-            attributes(tree.child(n, 0), tree);
+            attributes(tree.child(n, 0), tree, nullptr);
             EnumDecl e;
             e.module = module;
             e.node = n;
@@ -291,7 +299,7 @@ void Resolver::declare_all(std::uint32_t module) {
             break;
         }
         case NodeKind::Const: {
-            attributes(tree.child(n, 0), tree);
+            attributes(tree.child(n, 0), tree, nullptr);
             ConstDecl c;
             c.module = module;
             c.node = n;

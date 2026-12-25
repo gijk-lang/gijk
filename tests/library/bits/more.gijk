@@ -1,0 +1,11 @@
+// A library can have several files.
+struct Node:
+    name: String
+
+pub fn same(n: i32) -> i32:
+    return n
+
+// Only Gijk code can look at what a handle stands for. C keeps it and gives it back.
+@export_c
+pub fn same_handle(h: Handle<Node>) -> Handle<Node>:
+    return h

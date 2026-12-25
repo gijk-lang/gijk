@@ -1,0 +1,186 @@
+// Every form that a function for C can have. host.c calls them all, as C and as C++.
+import bits.more
+
+// How much light a color has.
+pub enum Color:
+    // the first one
+    Red
+    Green
+    Blue
+
+pub struct Point:
+    x: f64
+    y: f64
+
+// Values inside values.
+pub struct Shape:
+    color: Color
+    filled: bool
+    corners: [Point; 2]
+    class: i16  // a word of C++
+
+enum PriceError:
+    Empty
+    // the byte that is no digit
+    BadDigit(text: String)
+    TooLarge
+
+enum Plain:
+    Negative
+    Huge
+
+let LIMIT: i64 = 1000
+
+// Numbers go in and out as they are.
+@export_c
+pub fn add(a: i32, b: i32) -> i32:
+    return a + b
+
+@export_c
+pub fn is_even(n: u64) -> bool:
+    return n % 2 == 0
+
+@export_c
+pub fn mixed(a: i8, b: u16, c: f32, d: usize, e: isize) -> f64:
+    return f64(a) + f64(b) + f64(c) + f64(d) + f64(e)
+
+@export_c
+pub fn next(c: Color) -> Color:
+    return match c:
+        Red -> Color.Green
+        Green -> Color.Blue
+        Blue -> Color.Red
+
+@export_c
+pub fn turned(s: Shape) -> Shape:
+    var out = s
+    out.corners[0] = s.corners[1]
+    out.corners[1] = s.corners[0]
+    out.filled = not s.filled
+    out.class = -s.class
+    return out
+
+@export_c
+pub fn sum(items: view [i64]) -> i64:
+    var total: i64 = 0
+    for x in items:
+        total += x
+    return total
+
+// Two arguments that it changes and one that it only reads.
+@export_c
+pub fn share(to: inout [i64], rest: inout i64, items: view [i64]):
+    for i in 0..to.len:
+        to[i] = items[i] / 2
+        rest += items[i] % 2
+
+@export_c
+pub fn paint(shapes: inout [Shape], color: Color):
+    for i in 0..shapes.len:
+        shapes[i].color = color
+
+@export_c
+pub fn filled(shapes: view [Shape]) -> usize:
+    var n: usize = 0
+    for s in shapes:
+        if s.filled:
+            n += 1
+    return n
+
+@export_c
+pub fn swap(p: inout Point):
+    let x = p.x
+    p.x = p.y
+    p.y = x
+
+@export_c
+pub fn length(v: view [f32; 3]) -> f32:
+    return v[0] * v[0] + v[1] * v[1] + v[2] * v[2]
+
+@export_c
+pub fn first_word(text: str) -> str:
+    for i in 0..text.len:
+        if text[i..i + 1] == " ":
+            return text[0..i]
+    return text
+
+@export_c
+pub fn color_name(c: Color) -> str:
+    return match c:
+        Red -> "red"
+        Green -> "green"
+        Blue -> "blue"
+
+@export_c
+pub fn tail(items: view [i64], n: usize) -> view [i64]:
+    return items[n..items.len]
+
+@export_c
+pub fn greet(name: str) -> String:
+    return "hello {name}"
+
+@export_c
+pub fn halves(items: view [i64]) -> List<f64>:
+    var out: List<f64> = []
+    for x in items:
+        out.append(f64(x) / 2.0)
+    return out
+
+@export_c
+pub fn find(items: view [i64], wanted: i64) -> ?usize:
+    for i in 0..items.len:
+        if items[i] == wanted:
+            return i
+    return none
+
+@export_c
+pub fn nickname(name: str) -> ?String:
+    if name.len < 4:
+        return none
+    return name[0..3].copy()
+
+fn digit(s: str) -> i64 ! PriceError:
+    let all = "0123456789"
+    for i in 0..all.len:
+        if all[i..i + 1] == s:
+            return i64(i)
+    return PriceError.BadDigit(s.copy())
+
+@export_c
+pub fn price(text: str) -> i64 ! PriceError:
+    if text.len == 0:
+        return PriceError.Empty
+    var n: i64 = 0
+    for i in 0..text.len:
+        n = n * 10 + try digit(text[i..i + 1])
+        if n > LIMIT:
+            return PriceError.TooLarge
+    return n
+
+@export_c
+pub fn check(n: i64) -> void ! Plain:
+    if n < 0:
+        return Plain.Negative
+    if n > LIMIT:
+        return Plain.Huge
+
+@export_c
+pub fn label(n: i64) -> String ! Plain:
+    try check(n)
+    return "n{n}"
+
+@export_c
+pub fn words(text: str) -> List<Point> ! Error:
+    if text.len == 0:
+        return Error.{ message: "nothing in {text}" }
+    return [.{ x: 1.0, y: 2.0 }, .{ x: 3.0, y: 4.0 }]
+
+// The names of the parameters could be mistaken for others.
+@export_c
+pub fn names(text: str, text_len: i64, result: i64, class: i64, shop_names: i64, out: i64) -> i64 ! Plain:
+    return i64(text.len) + text_len + result + class + shop_names + out
+
+// Gijk code calls it too.
+@export_c
+pub fn twice(n: i32) -> i32:
+    return add(n, more.same(n))

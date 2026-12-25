@@ -20,6 +20,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -38,6 +39,7 @@ constexpr std::string_view kHelp =
     "\n"
     "Options of gijk build and gijk run:\n"
     "  -o name                                 the name of the program (only build)\n"
+    "  --lib                                   make a library for C: the functions with @export_c (only build)\n"
     "  --emit-c                                write the C code and stop (only build)\n"
     "  -O0 -O1 -O2 -O3                         how much to optimize; build uses -O2 and run uses -O1\n"
     "  --sanitize                              also stop on mistakes in memory use\n"
@@ -283,7 +285,7 @@ private:
         options.optimize = run ? "-O1" : "-O2";
         std::string out;
         std::optional<Argument> path;
-        bool only_c = false;
+        bool only_c = false, library = false;
         const std::string command = args_[0].text;
         for (std::size_t i = 1; i < args_.size(); ++i) {
             const std::string& a = args_[i].text;
@@ -291,6 +293,7 @@ private:
             else if (a == "--sanitize") options.sanitize = true;
             else if (a.starts_with("--cc=") && a.size() > 5) options.compiler = a.substr(5);
             else if (a == "--emit-c" && !run) only_c = true;
+            else if (a == "--lib" && !run) library = true;
             else if (a == "-o" && !run) {
                 if (i + 1 == args_.size()) diag_.report(msg("E0910"), args_[i].at, {a});
                 else out = args_[++i].text;
@@ -303,40 +306,90 @@ private:
 
         Program program;
         std::vector<hir::Function> functions;
-        if (!compile(*path, true, program, functions)) return show(kFailed);
+        if (!compile(*path, !library, program, functions)) return show(kFailed);
+        if (library && std::none_of(program.functions.begin(), program.functions.end(), [](const FnDecl& f) { return f.export_c; })) {
+            diag_.report(msg("E0913"), path->at, {path->text});
+            return show(kFailed);
+        }
         if (const std::string wrong = verify::hir_sanity(program, sources_, names_, functions); !wrong.empty()) {
             diag_.report(msg("E0911"), path->at, {wrong});
             return show(kFailed);
         }
         show(kDone); // warnings
-        const std::string code = emit_c(program, sources_, names_, functions);
         if (out.empty()) out = fs::path(path->text).stem().string();
+        if (library) return build_library(program, functions, *path, out, options, only_c);
+        const std::string code = emit_c(program, sources_, names_, functions);
 
         if (only_c) {
             const fs::path file = out.ends_with(".c") ? out : out + ".c";
-            const fs::path header = file.parent_path() / "gijk_rt.h";
-            const bool code_fine = write_file(file, code);
-            if (code_fine && write_file(header, runtime_header())) return kDone;
-            diag_.report(msg("E0905"), path->at, {(code_fine ? header : file).generic_string(), "the file cannot be opened"});
-            return show(kFailed);
+            return write_made({{file, code}, {file.parent_path() / "gijk_rt.h", runtime_header()}}, path->at) ? kDone : show(kFailed);
         }
 
-        const std::optional<TempFolder> folder = TempFolder::make();
-        if (!folder) {
-            diag_.report(msg("E0905"), path->at, {"the folder for temporary files", "no new folder can be made there"});
-            return show(kFailed);
-        }
+        const std::optional<TempFolder> folder = temp_folder(path->at);
+        if (!folder) return show(kFailed);
         fs::path program_file = run ? folder->path() / "program" : fs::path(out);
 #ifdef _WIN32
         if (program_file.extension() != ".exe") program_file += ".exe";
 #endif
         std::string used;
-        switch (compile_c(*folder, code, program_file, options, used)) {
-        case CompileResult::Done: break;
-        case CompileResult::NoCompiler: diag_.report(msg("E0908"), args_[0].at, {used}); return show(kFailed);
-        case CompileResult::Failed: diag_.report(msg("E0909"), path->at, {used}); return show(kFailed);
-        }
+        if (!compiled(compile_c(*folder, code, program_file, options, used), used, path->at)) return show(kFailed);
         return run ? run_program({program_file.string()}) : kDone;
+    }
+
+    // `gijk build --lib`: `out` is a folder and a name, such as "build/shop".
+    int build_library(Program& program, const std::vector<hir::Function>& functions, const Argument& path, const std::string& out,
+                      const CompileOptions& options, bool only_c) {
+        const fs::path folder = fs::path(out).parent_path();
+        const std::string name = fs::path(out).filename().string();
+        const Library code = emit_library(program, sources_, names_, functions, name);
+        if (!write_made({{folder / (name + ".h"), code.header}, {folder / (name + ".c"), code.code}, {folder / "gijk_rt.h", runtime_header()}}, path.at))
+            return show(kFailed);
+        std::vector<std::string> made;
+        if (!only_c) {
+            const std::optional<TempFolder> scratch = temp_folder(path.at);
+            if (!scratch) return show(kFailed);
+            std::string used;
+            if (!compiled(compile_library(*scratch, folder, name, options, used, made), used, path.at)) return show(kFailed);
+        }
+        std::string all = name + ".h, " + name + ".c, gijk_rt.h";
+        for (const std::string& file : made) all += ", " + file;
+        std::printf("made %s\n", all.c_str());
+        return kDone;
+    }
+
+    // Writes files that only gijk makes. A file with the same name that somebody wrote by hand stays as it is.
+    bool write_made(const std::vector<std::pair<fs::path, std::string_view>>& files, Span at) {
+        for (const auto& [path, text] : files) {
+            std::error_code error;
+            if (!fs::exists(path, error)) continue;
+            const std::optional<std::string> old = read_file(path.string());
+            const auto first_words = [](std::string_view s) { return s.substr(0, std::min<std::size_t>(s.size(), 16)); };
+            if (old && (old->empty() || first_words(*old) == first_words(text))) continue;
+            diag_.report(msg("E0915"), at, {path.generic_string()});
+            return false;
+        }
+        for (const auto& [path, text] : files) {
+            if (write_file(path, text)) continue;
+            diag_.report(msg("E0905"), at, {path.generic_string(), "the file cannot be opened"});
+            return false;
+        }
+        return true;
+    }
+
+    std::optional<TempFolder> temp_folder(Span at) {
+        std::optional<TempFolder> folder = TempFolder::make();
+        if (!folder) diag_.report(msg("E0905"), at, {"the folder for temporary files", "no new folder can be made there"});
+        return folder;
+    }
+
+    bool compiled(CompileResult result, const std::string& used, Span at) {
+        switch (result) {
+        case CompileResult::Done: return true;
+        case CompileResult::NoCompiler: diag_.report(msg("E0908"), args_[0].at, {used}); break;
+        case CompileResult::NoArchiver: diag_.report(msg("E0914"), args_[0].at, {used}); break;
+        case CompileResult::Failed: diag_.report(msg("E0909"), at, {used}); break;
+        }
+        return false;
     }
 
     void unknown_option(const Argument& a) { diag_.report(msg("E0903"), a.at, {a.text, args_[0].text}); }
