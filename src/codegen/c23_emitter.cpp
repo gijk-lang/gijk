@@ -30,8 +30,9 @@ using hir::StmtKind;
 
 class Emitter final : public Types {
 public:
-    Emitter(Program& program, const SourceManager& sources, const Interner& names, const std::vector<Function>& functions)
-        : Types(program, sources, names), all_(functions) {
+    Emitter(Program& program, const SourceManager& sources, const Interner& names, const std::vector<Function>& functions,
+            const std::vector<std::uint32_t>* tests = nullptr)
+        : Types(program, sources, names), all_(functions), tests_(tests) {
         for (const CImport& h : program.headers) reserve(h.info.names, h.info.macros);
     }
 
@@ -818,6 +819,16 @@ private:
         return show(type_of(e.b), to, value(e.b), here(e.span), false);
     }
 
+    // The code of a check, for its message.
+    std::string one_line(Span s) const {
+        std::string out;
+        for (const char c : sources_.file(s.file).text().substr(s.start, s.end - s.start)) {
+            const bool space = c == ' ' || c == '\n' || c == '\r' || c == '\t';
+            if (!space || !out.ends_with(' ')) out += space ? ' ' : c;
+        }
+        return out;
+    }
+
     std::string builtin(const Expr& e, TypeId t) {
         const auto args = f_->args_of(e);
         const auto b = static_cast<Builtin>(e.index);
@@ -882,6 +893,9 @@ private:
         case Builtin::TextAsStr: return value(args[0]);
         case Builtin::TextPush: return "gijk_string_push(" + all_here;
         case Builtin::TextTryPush: return method("try_push");
+        case Builtin::TestTrue: return "gijk_check_true(" + all + ", GIJK_STR(" + quoted(one_line(f_->exprs[args[0]].span)) + "), " + spot + ')';
+        case Builtin::TestEqual: return helper(self, "check_equal") + '(' + all_here;
+        case Builtin::TestNear: return "gijk_check_near(" + all + ", " + (self == type::F32 ? "true" : "false") + ", " + spot + ')';
         case Builtin::RegionReset: return "gijk_region_reset(" + all + ')';
         case Builtin::RawNull: return '(' + type(t) + ")nullptr";
         case Builtin::RawIsNull: return "gijk_is_null(" + all + ')';
@@ -940,11 +954,23 @@ private:
     }
 
     std::string main_function() {
-        const FnDecl& f = program_.functions[program_.main];
+        const std::string start = "int main(int argument_count, char **arguments) {\n    gijk_start(argument_count, arguments, gijk_recursive, sizeof gijk_recursive / sizeof *gijk_recursive - 1);\n";
+        if (tests_ == nullptr) return start + ending(program_.main);
+        std::string tests, out;
+        for (std::size_t i = 0; i < tests_->size(); ++i) {
+            const std::string name = global("test " + std::to_string(i), "test_" + std::to_string(i));
+            tests += "static int " + name + "(void) {\n" + ending((*tests_)[i]) + '\n';
+            out += "    case " + std::to_string(i) + ": return " + name + "();\n";
+        }
+        return tests + start + "    switch (gijk_test_number()) {\n" + out + "    default: return 2;\n    }\n}\n";
+    }
+    // Calls a function without parameters and gives the exit code.
+    std::string ending(std::uint32_t function) {
+        const FnDecl& f = program_.functions[function];
         decl_ = &f;
         with_.clear();
-        const std::string name = instance(program_.main, {});
-        std::string out = "int main(int argument_count, char **arguments) {\n    gijk_start(argument_count, arguments, gijk_recursive, sizeof gijk_recursive / sizeof *gijk_recursive - 1);\n";
+        const std::string name = instance(function, {});
+        std::string out;
         if (f.error == type::None) return out + "    " + name + "();\n    return gijk_finish();\n}\n";
         const TypeId result = result_of(f), error = types_.arg(result, 1);
         out += "    " + declare(type(result), "result") + " = " + name + "();\n    if (result.ok) return gijk_finish();\n    GijkString message = gijk_string_new(nullptr);\n";
@@ -954,6 +980,7 @@ private:
     }
 
     const std::vector<Function>& all_;
+    const std::vector<std::uint32_t>* tests_; // null for a program with `main`
     std::vector<Instance> queue_;
     std::set<std::string> known_;
     std::map<std::string, std::set<std::string>> calls_;
@@ -980,6 +1007,11 @@ private:
 
 std::string emit_c(Program& program, const SourceManager& sources, const Interner& names, const std::vector<Function>& functions) {
     return Emitter(program, sources, names, functions).run();
+}
+
+std::string emit_tests(Program& program, const SourceManager& sources, const Interner& names, const std::vector<Function>& functions,
+                       const std::vector<std::uint32_t>& tests) {
+    return Emitter(program, sources, names, functions, &tests).run();
 }
 
 Library emit_library(Program& program, const SourceManager& sources, const Interner& names, const std::vector<Function>& functions,

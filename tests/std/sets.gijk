@@ -1,0 +1,74 @@
+import std.test
+
+fn set_of(words: str) -> Set<String>:
+    var out = Set<String>.new()
+    for word in words.split():
+        let _new = out.insert(word.copy())
+    return out
+
+@test
+fn every_item_once():
+    var seen = Set<String>.new()
+    var twice = 0
+    for word in "the cat and the dog and the bird".split():
+        if not seen.insert(word.copy()):
+            twice += 1
+    test.equal(seen.len, 5)
+    test.equal(twice, 3)
+    test.is_true(seen.contains("cat"))
+    test.is_true(not seen.contains("fish"))
+    test.is_true(seen.remove("cat"))
+    test.is_true(not seen.remove("cat"))
+    test.is_true(not seen.contains("cat"))
+
+@test
+fn two_sets():
+    let a = set_of("the and dog bird")
+    let b = set_of("dog fish bird")
+    test.equal("{a.union(b)}", "{set_of("the and dog bird fish")}")
+    test.equal("{a.common(b)}", "{set_of("dog bird")}")
+    test.equal("{a.without(b)}", "{set_of("the and")}")
+    test.equal("{b.without(a)}", "{set_of("fish")}")
+    test.equal(a.union(a).len, a.len)
+
+@test
+fn a_copy_stays():
+    var animals = set_of("dog fish")
+    let copy = animals.copy()
+    animals.clear()
+    test.equal(animals.len, 0)
+    test.equal(copy.len, 2)
+
+@test
+fn many_numbers():
+    var odd = Set<i64>.with_capacity(4)
+    for i in 0..1000:
+        let _new = odd.insert(i * 7 % 101 * 2 + 1)
+    var sum = 0
+    for n in odd:
+        sum += n
+    test.equal(odd.len, 101)
+    test.equal(sum, 10201)
+    let empty = Set<i64>.new()
+    test.equal(empty.union(odd).len, 101)
+    test.equal(empty.common(odd).len, 0)
+    test.equal(odd.common(empty).len, 0)
+    test.equal(odd.without(odd).len, 0)
+
+@test
+fn sets_in_a_map():
+    var lists = Map<String, Set<u8>>.new()
+    lists.insert("a", Set<u8>.new())
+    let inside = lists.get_mut("a")
+    if inside != none:
+        test.is_true(inside.insert(5))
+        test.is_true(not inside.insert(5))
+    test.equal("{lists}", "{{\"a\": {{5}}}}")
+
+@test
+fn a_set_in_a_region():
+    region r:
+        var short = Set<String>.new() using r
+        test.is_true(short.insert("x".copy()))
+        test.is_true(not short.insert("x".copy()))
+        test.equal(short.len, 1)

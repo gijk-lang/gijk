@@ -10,6 +10,7 @@
 #include "hir/hir.hpp"
 #include "sema/checker.hpp"
 #include "sema/describe.hpp"
+#include "sema/root.hpp"
 #include "verify/check_program.hpp"
 #include "verify/fix.hpp"
 #include "verify/hir_sanity.hpp"
@@ -20,6 +21,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -46,12 +48,13 @@ constexpr std::string_view kHelp =
     "\n"
     "  gijk run [options] file.gijk [words]    run a program; it gets the words with process.args()\n"
     "  gijk build [options] file.gijk          make a program that runs without gijk\n"
+    "  gijk test [options] [folders or names]  run every function with @test, also in the folders in this one\n"
     "  gijk check [--json] file.gijk           look for mistakes in a program, without running it\n"
     "  gijk audit file.gijk                    list the code that gijk cannot check: @trusted functions and C headers\n"
     "  gijk fix file.gijk                      make the changes that `gijk check` is sure about\n"
     "  gijk fmt [--check] [files or folders]   write files in the standard layout\n"
     "\n"
-    "Options of gijk build and gijk run:\n"
+    "Options of gijk build, gijk run and gijk test:\n"
     "  -o name                                 the name of the program (only build)\n"
     "  --lib                                   make a library for C: the functions with @export_c (only build)\n"
     "  --emit-c                                write the C code and stop (only build)\n"
@@ -99,6 +102,21 @@ std::string replace_file(const fs::path& path, const std::string& text) {
     return problem;
 }
 
+// Every .gijk file in a folder and the folders in it, in order. Folders such as .git are left alone.
+std::vector<fs::path> gijk_files(const std::string& folder, std::error_code& error) {
+    std::vector<fs::path> found;
+    for (fs::recursive_directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
+        std::error_code ignored;
+        if (it->is_directory(ignored)) {
+            if (it->path().filename().string().starts_with('.')) it.disable_recursion_pending();
+        } else if (it->path().extension() == ".gijk") {
+            found.push_back(it->path());
+        }
+    }
+    std::sort(found.begin(), found.end());
+    return found;
+}
+
 class Fmt {
 public:
     Fmt(SourceManager& sources, DiagnosticEngine& diag, bool check) : sources_(sources), diag_(diag), check_(check) {}
@@ -108,18 +126,8 @@ public:
         std::error_code error;
         if (!fs::is_directory(arg.text, error)) return file(arg.text, arg.at);
 
-        std::vector<fs::path> found;
-        for (fs::recursive_directory_iterator it(arg.text, error), end; !error && it != end; it.increment(error)) {
-            const std::string name = it->path().filename().string();
-            std::error_code ignored;
-            if (it->is_directory(ignored)) {
-                if (name.starts_with('.')) it.disable_recursion_pending();
-            } else if (it->path().extension() == ".gijk") {
-                found.push_back(it->path());
-            }
-        }
+        const std::vector<fs::path> found = gijk_files(arg.text, error);
         if (error) diag_.report(msg("E0904"), arg.at, {arg.text, error.message()});
-        std::sort(found.begin(), found.end());
         for (const fs::path& p : found) file(p.lexically_normal(), arg.at);
     }
 
@@ -201,6 +209,7 @@ public:
         if (args_[0].text == "audit") return audit();
         if (args_[0].text == "build") return build(false);
         if (args_[0].text == "run") return build(true);
+        if (args_[0].text == "test") return test();
         diag_.report(msg("E0902"), args_[0].at, {args_[0].text});
         return show(kWrongUse);
     }
@@ -364,6 +373,180 @@ private:
         return !diag_.has_errors();
     }
 
+    // The options that build, run and test share.
+    bool compile_option(std::size_t& i, CompileOptions& options) {
+        const std::string& a = args_[i].text;
+        if (folder_option(i)) return true;
+        if (a.starts_with("-l") || a.starts_with("-L")) {
+            if (a.size() > 2) options.link.push_back(a);
+            else if (i + 1 == args_.size()) diag_.report(msg("E0910"), args_[i].at, {a});
+            else options.link.push_back(a + args_[++i].text);
+            return true;
+        }
+        if (a == "-O0" || a == "-O1" || a == "-O2" || a == "-O3") options.optimize = a;
+        else if (a == "--sanitize") options.sanitize = true;
+        else if (a.starts_with("--cc=") && a.size() > 5) options.compiler = a.substr(5);
+        else return false;
+        return true;
+    }
+    // Where to look for headers, and what C code with them needs.
+    void add_headers(const Program& program, CompileOptions& options) const {
+        options.folders = folders_;
+        options.imports_c = !program.headers.empty();
+        for (const CImport& h : program.headers) options.folders.push_back(h.folder.empty() ? "." : h.folder);
+    }
+
+    // One file with tests. Each has its own sources and messages, because it is a program of its own.
+    struct TestFile {
+        TestFile(std::string file_name, std::string file_top) : name(std::move(file_name)), top(std::move(file_top)), diag(sources) {}
+        std::string name, top;
+        SourceManager sources;
+        DiagnosticEngine diag;
+        Interner names;
+        Program program;
+        std::vector<std::uint32_t> tests; // functions
+        std::string code;
+        CompileOptions options;
+        std::optional<TempFolder> folder;
+        CompileResult result = CompileResult::Failed;
+        std::string used;
+        bool broken = false;
+        std::string program_file() const {
+            fs::path file = folder->path() / "program";
+#ifdef _WIN32
+            file += ".exe";
+#endif
+            return file.string();
+        }
+        std::string output(std::size_t test) const { return (folder->path() / ("output" + std::to_string(test))).string(); }
+    };
+
+    // Everything up to the C code. Leaves `tests` empty when the file has none that fit.
+    void prepare(TestFile& t, const std::vector<std::string>& wanted, const CompileOptions& options) {
+        const auto fits = [&](std::string_view name) {
+            return wanted.empty() || std::any_of(wanted.begin(), wanted.end(), [&](const std::string& w) { return name.find(w) != std::string_view::npos; });
+        };
+        std::optional<std::string> text = read_file(t.name);
+        if (!text || text->find("@test") == std::string::npos || !fits(*text)) return; // most files
+        const std::string root = find_root(t.name, *text, t.top, read_file);
+        const std::optional<FileId> file = t.sources.add(t.name, std::move(*text));
+        if (!file) return;
+        t.program = analyze(t.sources, *file, t.names, t.diag, read_file, false, header_reader(), root);
+        std::vector<hir::Function> functions;
+        if (!t.diag.has_errors()) functions = verify::check_program(t.program, t.sources, t.names, t.diag);
+        std::fputs(t.diag.render_terminal().c_str(), stderr);
+        t.broken = t.diag.has_errors();
+        if (t.broken) return;
+        for (std::uint32_t f = 0; f < t.program.functions.size(); ++f)
+            if (const FnDecl& d = t.program.functions[f]; d.test && d.module == 0 && fits(t.names.text(d.name))) t.tests.push_back(f);
+        if (t.tests.empty()) return;
+        t.code = emit_tests(t.program, t.sources, t.names, functions, t.tests);
+        t.options = options;
+        add_headers(t.program, t.options);
+    }
+
+    // `gijk test`: a file, a folder, or a part of the names of tests.
+    int test() {
+        CompileOptions options;
+        options.optimize = "-O1";
+        std::vector<std::unique_ptr<TestFile>> files;
+        std::vector<std::string> wanted;
+        std::set<std::string> seen;
+        std::string places;
+        const auto add = [&](const std::string& path, bool folder) {
+            std::error_code error;
+            const bool inside = fs::path(path).is_relative() && !path.starts_with("..");
+            std::string top = inside ? "" : folder ? fs::path(path).lexically_normal().generic_string() : folder_of(fs::path(path).generic_string());
+            if (!top.empty() && !top.ends_with('/')) top += '/';
+            for (const fs::path& p : folder ? gijk_files(path, error) : std::vector<fs::path>{path}) {
+                const std::string name = p.lexically_normal().generic_string();
+                if (seen.insert(name).second) files.push_back(std::make_unique<TestFile>(name, top));
+            }
+            places += (places.empty() ? "`" : ", `") + path + '`';
+            return error;
+        };
+        for (std::size_t i = 1; i < args_.size(); ++i) {
+            const std::string& a = args_[i].text;
+            std::error_code error;
+            if (compile_option(i, options)) continue;
+            if (a.starts_with('-')) unknown_option(args_[i]);
+            else if (fs::is_directory(a, error)) error = add(a, true);
+            else if (fs::exists(a, error)) error = add(a, false);
+            else if (a.ends_with(".gijk") || a.find_first_of("/\\") != std::string::npos) diag_.report(msg("E0904"), args_[i].at, {a, "the file cannot be opened"});
+            else wanted.push_back(a);
+            if (error) diag_.report(msg("E0904"), args_[i].at, {a, error.message()});
+        }
+        if (diag_.has_errors()) return show(kWrongUse);
+        if (places.empty()) add(".", true);
+
+        for (const auto& t : files) prepare(*t, wanted, options);
+        std::vector<TestFile*> ready;
+        std::size_t broken = 0;
+        for (const auto& t : files) {
+            broken += t->broken ? 1 : 0;
+            if (!t->tests.empty()) ready.push_back(t.get());
+        }
+        for (TestFile* t : ready) {
+            std::optional<TempFolder> folder = temp_folder(args_[0].at);
+            if (!folder) return show(kFailed);
+            t->folder.emplace(std::move(*folder));
+        }
+        in_parallel(ready.size(), [&](std::size_t i) { ready[i]->result = compile_c(*ready[i]->folder, ready[i]->code, ready[i]->program_file(), ready[i]->options, ready[i]->used); });
+        for (const TestFile* t : ready)
+            if (!compiled(t->result, t->used, args_[0].at, t->options.imports_c)) return show(kFailed);
+
+        struct Run {
+            TestFile* file;
+            std::size_t test;
+            int code = kNotStarted;
+        };
+        std::vector<Run> runs;
+        for (TestFile* t : ready)
+            for (std::size_t i = 0; i < t->tests.size(); ++i) runs.push_back({t, i});
+        in_parallel(runs.size(), [&](std::size_t i) { runs[i].code = run_program_into({runs[i].file->program_file(), std::to_string(runs[i].test)}, runs[i].file->output(runs[i].test)); });
+
+        std::size_t failed = 0;
+        for (auto first = runs.begin(); first != runs.end();) {
+            const auto end = std::find_if(first, runs.end(), [&](const Run& r) { return r.file != first->file; });
+            const auto bad = static_cast<std::size_t>(std::count_if(first, end, [](const Run& r) { return r.code != 0; }));
+            const auto all = static_cast<std::size_t>(end - first);
+            failed += bad;
+            if (bad == 0) std::printf("%s: %zu passed\n", first->file->name.c_str(), all);
+            else std::printf("%s: %zu of %zu passed\n", first->file->name.c_str(), all - bad, all);
+            for (; first != end; ++first)
+                if (first->code != 0) show_failed(*first->file, first->test, first->code);
+        }
+        if (runs.empty() && broken == 0) {
+            std::string what = places == "`.`" ? "this folder" : places;
+            for (const std::string& w : wanted) what += (&w == &wanted[0] ? " with the name `" : " or `") + w + '`';
+            diag_.report(msg("E0916"), args_.back().at, {what});
+            return show(kFailed);
+        }
+        std::printf("%s%zu passed, %zu failed", runs.empty() ? "" : "\n", runs.size() - failed, failed);
+        if (broken > 0) std::printf(", %zu %s", broken, broken == 1 ? "file has mistakes" : "files have mistakes");
+        std::printf("\n");
+        return failed == 0 && broken == 0 ? kDone : kFailed;
+    }
+
+    static void show_failed(const TestFile& t, std::size_t test, int code) {
+        constexpr std::size_t kMost = 10000;
+        const FnDecl& f = t.program.functions[t.tests[test]];
+        std::printf("  FAILED %s\n", std::string(t.names.text(f.name)).c_str());
+        std::string output = read_file(t.output(test)).value_or("");
+        for (std::size_t at = 0; (at = output.find("\r\n", at)) != std::string::npos;) output.erase(at, 1); // stderr on Windows
+        if (output.size() > kMost) {
+            const std::size_t line = output.find('\n', output.size() - kMost);
+            output = "... (only the end is shown)\n" + output.substr(line == std::string::npos ? output.size() - kMost : line + 1);
+        }
+        for (std::size_t at = 0; at < output.size();) {
+            const std::size_t end = std::min(output.find('\n', at), output.size());
+            std::printf("    %s\n", output.substr(at, end - at).c_str());
+            at = end + 1;
+        }
+        if (code == kNotStarted) std::printf("    the test could not be started\n");
+        else if (output.empty()) std::printf("    the test ended with the code %d and said nothing\n", code);
+    }
+
     // `gijk build` and `gijk run`.
     int build(bool run) {
         CompileOptions options;
@@ -379,17 +562,8 @@ private:
                 words.push_back(a);
                 continue;
             }
-            if (folder_option(i)) continue;
-            if (a.starts_with("-l") || a.starts_with("-L")) {
-                if (a.size() > 2) options.link.push_back(a);
-                else if (i + 1 == args_.size()) diag_.report(msg("E0910"), args_[i].at, {a});
-                else options.link.push_back(a + args_[++i].text);
-                continue;
-            }
-            if (a == "-O0" || a == "-O1" || a == "-O2" || a == "-O3") options.optimize = a;
-            else if (a == "--sanitize") options.sanitize = true;
-            else if (a.starts_with("--cc=") && a.size() > 5) options.compiler = a.substr(5);
-            else if (a == "--emit-c" && !run) only_c = true;
+            if (compile_option(i, options)) continue;
+            if (a == "--emit-c" && !run) only_c = true;
             else if (a == "--lib" && !run) library = true;
             else if (a == "-o" && !run) {
                 if (i + 1 == args_.size()) diag_.report(msg("E0910"), args_[i].at, {a});
@@ -413,9 +587,7 @@ private:
             return show(kFailed);
         }
         show(kDone); // warnings
-        options.folders = folders_;
-        options.imports_c = !program.headers.empty();
-        for (const CImport& h : program.headers) options.folders.push_back(h.folder.empty() ? "." : h.folder);
+        add_headers(program, options);
         if (out.empty()) out = fs::path(path->text).stem().string();
         if (library) return build_library(program, functions, *path, out, options, only_c);
         const std::string code = emit_c(program, sources_, names_, functions);

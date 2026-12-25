@@ -301,10 +301,25 @@ pub fn shuffle<T>(xs: inout List<T>):
         xs.swap(i, usize(random_between(inout state, 0, i64(i))))
 )gijk";
 
+// The compiler writes these checks at the place of the call, so that a failed one can name its line.
+inline constexpr std::string_view kStdTest = R"gijk(
+// Stops the test when x is not true.
+pub fn is_true(x: bool):
+    return
+
+// Stops the test when the two are not equal, and shows both. For numbers, `bool`, texts and simple enums.
+pub fn equal<T>(got: T, want: T):
+    return
+
+// Stops the test when two numbers with a decimal point are further apart than `distance`.
+pub fn near<T>(got: T, want: T, distance: T):
+    return
+)gijk";
+
 struct StdModule {
     std::string_view name, source;
 };
 inline constexpr StdModule kStdModules[] = {
-    {"std.fs", kStdFs}, {"std.io", kStdIo}, {"std.process", kStdProcess}, {"std.random", kStdRandom}, {"std.time", kStdTime}};
+    {"std.fs", kStdFs}, {"std.io", kStdIo}, {"std.process", kStdProcess}, {"std.random", kStdRandom}, {"std.test", kStdTest}, {"std.time", kStdTime}};
 
 } // namespace gijk

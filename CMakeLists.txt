@@ -42,7 +42,7 @@ add_library(gijk_frontend STATIC src/frontend/lexer.cpp src/frontend/ast.cpp src
 target_link_libraries(gijk_frontend PUBLIC gijk_core)
 
 add_library(gijk_sema STATIC src/sema/types.cpp src/sema/program.cpp src/sema/literals.cpp src/sema/resolver.cpp
-                             src/sema/describe.cpp src/sema/exports.cpp src/sema/checker.cpp)
+                             src/sema/describe.cpp src/sema/exports.cpp src/sema/root.cpp src/sema/checker.cpp)
 target_link_libraries(gijk_sema PUBLIC gijk_frontend)
 
 if(GIJK_ENABLE_LIBCLANG)
@@ -78,7 +78,8 @@ target_link_libraries(gijk_codegen PUBLIC gijk_verify)
 
 add_library(gijk_driver STATIC src/driver/process.cpp src/driver/c_compiler.cpp src/driver/install_help.cpp)
 target_include_directories(gijk_driver PRIVATE ${CMAKE_BINARY_DIR}/generated)
-target_link_libraries(gijk_driver PUBLIC gijk_core)
+find_package(Threads REQUIRED)
+target_link_libraries(gijk_driver PUBLIC gijk_core Threads::Threads)
 
 add_library(gijk_lsp_server STATIC src/lsp/json.cpp src/lsp/lookup.cpp src/lsp/server.cpp)
 target_link_libraries(gijk_lsp_server PUBLIC gijk_verify gijk_fmt gijk_cimport)
