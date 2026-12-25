@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <iterator>
 
 namespace gijk {
@@ -23,7 +24,8 @@ constexpr Plain kPlainTypes[] = {
     {"bool", type::Bool}, {"void", type::Void}, {"str", type::Str}, {"String", type::String}, {"Region", type::Region},
     {"i8", id_of(TypeKind::I8)}, {"i16", id_of(TypeKind::I16)}, {"i32", id_of(TypeKind::I32)}, {"i64", type::I64},
     {"isize", id_of(TypeKind::Isize)}, {"u8", type::U8}, {"u16", id_of(TypeKind::U16)}, {"u32", type::U32},
-    {"u64", type::U64}, {"usize", type::Usize}, {"f32", type::F32}, {"f64", type::F64}};
+    {"u64", type::U64}, {"usize", type::Usize}, {"f32", type::F32}, {"f64", type::F64},
+    {"rawptr", type::Raw}, {"c_str", type::CStr}, {"c_int", id_of(TypeKind::I32)}}; // int has 32 bits everywhere
 
 struct WithArgs {
     std::string_view name;
@@ -34,7 +36,7 @@ constexpr WithArgs kContainers[] = {
     {"List", TypeKind::List, 1}, {"Map", TypeKind::Map, 2}, {"Pool", TypeKind::Pool, 1}, {"Handle", TypeKind::Handle, 1}};
 
 // Types of the plan that come in a later phase.
-constexpr std::string_view kLaterTypes[] = {"Set", "vec", "StackRegion", "rawptr", "c_int", "c_str", "Sandbox", "BoxPtr",
+constexpr std::string_view kLaterTypes[] = {"Set", "vec", "StackRegion", "Sandbox", "BoxPtr",
                                             "Unchecked", "FastHash", "Mutex", "Atomic", "Channel", "Hasher", "Ordering"};
 
 // Functions of `std.fs` and `std.io` that come in a later step.
@@ -119,6 +121,8 @@ void Resolver::load(FileId main) {
     read_module(*sources_.add("<std>", std::string(kStdCore)), "std", true);
     for (std::uint32_t m = 0; m < program_.modules.size(); ++m) imports(m);
     if (diag_.has_errors()) return; // the trees may have holes
+    for (std::uint32_t m = 0, n = static_cast<std::uint32_t>(program_.modules.size()); m < n; ++m) headers(m);
+    if (diag_.has_errors()) return;
 
     for (std::uint32_t m = 0; m < program_.modules.size(); ++m) declare_all(m);
     for (std::uint32_t i = 0; i < program_.structs.size(); ++i) struct_body(i);
@@ -141,6 +145,8 @@ void Resolver::load(FileId main) {
                 }
     }
     for (FnDecl& f : program_.functions) signature(f);
+    for (const FnDecl& f : program_.functions)
+        if (f.header != kNoIndex) same_as_header(f);
     for (std::uint32_t i = 0; i < program_.consts.size(); ++i) constant(i);
 }
 
@@ -209,6 +215,13 @@ void Resolver::attributes(NodeIdx node, const Ast& tree, FnDecl* f) {
             else if (f->export_c) diag_.report(msg("E0335", "twice"), tree.span(a), {'@' + word});
             else if (tree.has(a, flag::Parens)) diag_.report(msg("E0335", "values"), tree.span(a), {'@' + word}).fix(tree.span(a), '@' + word);
             else f->export_c = true;
+        } else if (word == "trusted") {
+            if (f == nullptr) diag_.report(msg("E0335"), tree.span(a), {'@' + word});
+            else if (f->trusted) diag_.report(msg("E0335", "twice"), tree.span(a), {'@' + word});
+            else if (tree.has(a, flag::Parens)) diag_.report(msg("E0335", "values"), tree.span(a), {'@' + word}).fix(tree.span(a), '@' + word);
+            else f->trusted = true;
+        } else if (word == "c_import") {
+            diag_.report(msg("E0335", "extern"), tree.span(a), {'@' + word});
         } else if (one_of(word, kAttributes)) {
             not_yet(tree.span(a), '@' + word);
         } else {
@@ -255,6 +268,7 @@ std::uint32_t Resolver::function(std::uint32_t module, NodeIdx node, std::uint32
 }
 
 void Resolver::declare_all(std::uint32_t module) {
+    if (program_.modules[module].header != kNoIndex) return declare_header(program_.modules[module].header);
     const Ast& tree = ast(module);
     for (const NodeIdx n : tree.children(tree.root)) {
         const bool pub = tree.has(n, flag::Pub);
@@ -310,7 +324,7 @@ void Resolver::declare_all(std::uint32_t module) {
             break;
         }
         case NodeKind::Contract: not_yet(tree.span(tree.child(n, 1)), "contract"); break;
-        case NodeKind::Extern: not_yet(tree.span(tree.child(n, 1)), "extern"); break;
+        case NodeKind::Extern: declare_extern(module, n); break;
         default: break;
         }
     }
@@ -320,6 +334,10 @@ const Declared* Resolver::find(std::uint32_t module, SymId name) const {
     const auto& own = program_.modules[module].names;
     if (const auto it = own.find(name); it != own.end()) return &it->second;
     if (module == kCore) return nullptr;
+    for (const std::uint32_t h : program_.modules[module].headers) {
+        const auto& of_c = program_.modules[program_.headers[h].module].names;
+        if (const auto it = of_c.find(name); it != of_c.end()) return &it->second;
+    }
     const auto& core = program_.modules[kCore].names;
     const auto it = core.find(name);
     if (it == core.end()) return nullptr;
@@ -353,6 +371,7 @@ bool Resolver::is_later_type(std::string_view word) { return one_of(word, kLater
 
 void Resolver::unknown_name(std::uint32_t module, SymId name, Span at, std::span<const SymId> locals, bool a_type) {
     const std::string word(names_.text(name));
+    if (explain_c_name(module, name, at)) return;
     if (one_of(word, kLaterTypes)) return not_yet(at, word);
     for (const Foreign& f : kForeign)
         if (f.word == word) return void(diag_.report(msg("E0203"), at, {word, std::string(f.gijk)}));
@@ -373,6 +392,244 @@ void Resolver::unknown_name(std::uint32_t module, SymId name, Span at, std::span
     const std::string near = closest(word, known);
     if (near.empty()) diag_.report(a_type ? msg("E0268") : msg("E0201"), at, {word});
     else diag_.report(msg("E0202"), at, {word, near}).fix(at, near);
+}
+
+// ---- C headers ----
+
+namespace {
+
+// `code` as it stands in a module for a C header.
+std::string signature_text(const std::string& name, const CHeader::Function& f) {
+    std::string out = "fn " + name + '(';
+    for (std::size_t i = 0; i < f.params.size(); ++i) out += (i == 0 ? "" : ", ") + f.params[i].name + ": " + f.params[i].type;
+    return out + ')' + (f.result.empty() ? "" : " -> " + f.result);
+}
+
+// The value that C gives a part of a struct that is not mentioned.
+std::string zero(const std::string& type, const CHeader& header) {
+    if (type == "bool") return "false";
+    if (type == "rawptr" || type == "c_str") return type + ".null()";
+    for (const CHeader::Struct& s : header.structs)
+        if (s.name == type) return ".{}";
+    if (type[0] == '[') {
+        const std::size_t end = type.rfind("; ");
+        const unsigned long n = std::strtoul(type.c_str() + end + 2, nullptr, 10);
+        const std::string item = zero(type.substr(1, end - 1), header);
+        if (n == 0 || n > 256 || item.empty()) return "";
+        std::string out = "[" + item;
+        for (unsigned long i = 1; i < n; ++i) out += ", " + item;
+        return out + ']';
+    }
+    for (const auto& [name, of] : header.aliases)
+        if (name == type) return zero(of, header);
+    return "0";
+}
+
+// The header as Gijk code. The names of types are the fields of the first struct, and the functions stand in a contract, so
+// that the parser can read them; nothing else looks at these two.
+std::string gijk_code(const CHeader& h) {
+    std::string out = "struct Names:\n    c_int: c_int\n";
+    for (const auto& [name, type] : h.aliases) out += "    " + name + ": " + type + '\n';
+    out += "contract Functions:\n    fn nothing()\n";
+    for (const auto& [name, f] : h.functions)
+        if (f.problem.empty()) out += "    " + signature_text(name, f) + '\n';
+    for (const CHeader::Struct& s : h.structs) {
+        out += "pub struct " + s.name + ":\n";
+        for (const CHeader::Param& f : s.fields) {
+            const std::string value = zero(f.type, h);
+            out += "    pub " + f.name + ": " + f.type + (value.empty() ? "" : " = " + value) + '\n';
+        }
+    }
+    for (const CHeader::Constant& c : h.constants) out += "pub let " + c.name + ": " + c.type + " = " + c.value + '\n';
+    return out;
+}
+
+} // namespace
+
+void Resolver::headers(std::uint32_t module) {
+    const std::vector<NodeIdx> top(ast(module).children(ast(module).root).begin(), ast(module).children(ast(module).root).end());
+    for (const NodeIdx n : top) {
+        if (ast(module).kind(n) != NodeKind::Extern) continue;
+        bool any = false;
+        const std::vector<NodeIdx> marks(ast(module).children(ast(module).child(n, 0)).begin(), ast(module).children(ast(module).child(n, 0)).end());
+        for (const NodeIdx a : marks) {
+            const Ast& tree = ast(module);
+            const std::string word(names_.text(tree.name(tree.child(a, 0))));
+            if (word != "c_import") {
+                if (word == "trusted" || word == "export_c") diag_.report(msg("E0335"), tree.span(a), {'@' + word});
+                else if (one_of(word, kAttributes)) not_yet(tree.span(a), '@' + word);
+                else diag_.report(msg("E0209"), tree.span(tree.child(a, 0)), {word});
+                continue;
+            }
+            any = true;
+            const auto args = tree.children(a).subspan(1);
+            if (args.size() > 1 && tree.kind(args[1]) == NodeKind::NamedArg && names_.text(tree.name(tree.child(args[1], 0))) == "sandbox") {
+                not_yet(tree.span(args[1]), "a C library in a sandbox");
+                continue;
+            }
+            const bool plain = args.size() == 1 && (tree.kind(args[0]) == NodeKind::RawText || (tree.kind(args[0]) == NodeKind::Text && tree.children(args[0]).size() == 1));
+            std::string name;
+            if (plain && tree.kind(args[0]) == NodeKind::RawText) name = std::string(text(module, args[0])).substr(2);
+            else if (plain) name = std::string(text(module, args[0])).substr(1);
+            if (!name.empty()) name.pop_back(); // the quote
+            if (name.empty() || name.find_first_of("\"\\\n") != std::string::npos) {
+                diag_.report(msg("E0336"), tree.span(a));
+                continue;
+            }
+            const std::uint32_t h = header(name, module, tree.span(args[0]));
+            std::vector<std::uint32_t>& all = program_.modules[module].headers;
+            if (h != kNoIndex && std::find(all.begin(), all.end(), h) == all.end()) all.push_back(h);
+        }
+        const std::string abi(text(module, ast(module).child(n, 1)));
+        if (abi != "\"C\"" && abi != "r\"C\"") diag_.report(msg("E0337", "abi"), ast(module).span(ast(module).child(n, 1)), {abi});
+        else if (!any) diag_.report(msg("E0337"), ast(module).span(ast(module).child(n, 1)));
+    }
+}
+
+std::uint32_t Resolver::header(const std::string& name, std::uint32_t module, Span at) {
+    const std::string path(sources_.file(program_.modules[module].file).name());
+    const std::size_t slash = path.find_last_of("/\\");
+    const std::string folder = slash == std::string::npos ? "" : path.substr(0, slash + 1);
+    for (std::uint32_t h = 0; h < program_.headers.size(); ++h)
+        if (program_.headers[h].name == name && program_.headers[h].folder == folder) return h;
+    CImport made;
+    made.name = name;
+    made.folder = folder;
+    if (read_header_) made.info = read_header_(name, folder);
+    else made.info.error = "this gijk was built without libclang";
+    if (!made.info.error.empty()) {
+        diag_.report(msg("E0338"), at, {name, made.info.error});
+        return kNoIndex;
+    }
+    const std::optional<FileId> id = sources_.add('<' + name + '>', gijk_code(made.info));
+    if (!id) {
+        diag_.report(msg("E0906"), at, {name});
+        return kNoIndex;
+    }
+    made.module = static_cast<std::uint32_t>(program_.modules.size());
+    const auto index = static_cast<std::uint32_t>(program_.headers.size());
+    read_module(*id, name, false);
+    program_.modules.back().header = index;
+    program_.headers.push_back(std::move(made));
+    return index;
+}
+
+void Resolver::declare_header(std::uint32_t index) {
+    CImport& h = program_.headers[index];
+    const Ast& tree = ast(h.module);
+    std::size_t next = 0;
+    for (const NodeIdx n : tree.children(tree.root)) {
+        const auto put = [&](RefKind kind, std::size_t i) {
+            Declared d{kind, static_cast<std::uint32_t>(i), false, true, tree.span(tree.child(n, 1))};
+            program_.modules[h.module].names.emplace(tree.name(tree.child(n, 1)), d); // the first one stays
+        };
+        if (tree.kind(n) == NodeKind::Contract) {
+            for (const NodeIdx s : tree.children(tree.child(n, 3))) h.functions.emplace(tree.name(tree.child(s, 0)), s);
+        } else if (tree.kind(n) == NodeKind::Const) {
+            ConstDecl c;
+            c.module = h.module;
+            c.node = n;
+            c.name = tree.name(tree.child(n, 1));
+            c.pub = true;
+            program_.consts.push_back(std::move(c));
+            put(RefKind::Const, program_.consts.size() - 1);
+        } else if (h.aliases.empty()) {
+            for (const NodeIdx f : tree.children(tree.child(n, 3))) h.aliases.emplace(tree.name(tree.child(f, 0)), tree.child(f, 1));
+        } else {
+            StructDecl s;
+            s.module = h.module;
+            s.node = n;
+            s.name = tree.name(tree.child(n, 1));
+            s.pub = true;
+            s.c_type = h.info.structs[next].c_type;
+            s.c_fields = h.info.structs[next++].c_fields;
+            program_.structs.push_back(std::move(s));
+            put(RefKind::Type, program_.structs.size() - 1);
+        }
+    }
+}
+
+void Resolver::declare_extern(std::uint32_t module, NodeIdx node) {
+    const Ast& tree = ast(module);
+    if (program_.modules[module].headers.empty()) return;
+    if (tree.child(node, 3) != kNoNode) return not_yet(tree.span(tree.child(node, 1)), "a function with a body in `extern`");
+    const NodeIdx all = tree.child(node, 2);
+    const bool one = tree.kind(all) == NodeKind::FnSig;
+    for (const NodeIdx s : one ? std::vector<NodeIdx>{all} : std::vector<NodeIdx>(tree.children(all).begin(), tree.children(all).end())) {
+        const NodeIdx n = tree.child(s, 0);
+        const std::string word(names_.text(tree.name(n)));
+        const std::vector<std::uint32_t>& headers = program_.modules[module].headers;
+        std::uint32_t found = kNoIndex;
+        const CHeader::Function* c = nullptr;
+        for (const std::uint32_t h : headers)
+            if (const auto it = program_.headers[h].info.functions.find(word); it != program_.headers[h].info.functions.end() && c == nullptr) {
+                found = h;
+                c = &it->second;
+            }
+        if (c == nullptr) {
+            std::vector<std::string_view> known;
+            for (const std::uint32_t h : headers)
+                for (const auto& [name, f] : program_.headers[h].info.functions) known.push_back(name);
+            const std::string near = closest(word, known);
+            const std::string& file = program_.headers[headers[0]].name;
+            if (near.empty()) diag_.report(msg("E0339"), tree.span(n), {word, file});
+            else diag_.report(msg("E0202"), tree.span(n), {word, near}).fix(tree.span(n), near);
+            continue;
+        }
+        if (!c->problem.empty()) {
+            diag_.report(msg("E0339", "problem"), tree.span(n), {word, program_.headers[found].name, c->problem});
+            continue;
+        }
+        FnDecl f;
+        f.module = module;
+        f.node = s;
+        f.name = tree.name(n);
+        f.pub = tree.has(node, flag::Pub);
+        f.header = found;
+        f.state = FnDecl::State::Done;
+        program_.functions.push_back(std::move(f));
+        declare(module, n, {RefKind::Function, static_cast<std::uint32_t>(program_.functions.size() - 1), false, tree.has(node, flag::Pub), {}});
+    }
+}
+
+// The lines in an `extern` block must say what the header says.
+void Resolver::same_as_header(const FnDecl& f) {
+    const CImport& h = program_.headers[f.header];
+    const auto it = h.functions.find(f.name);
+    if (it == h.functions.end()) return;
+    const Ast& tree = ast(h.module);
+    const Place place{h.module, {}, kNoIndex};
+    const auto params = tree.children(tree.child(it->second, 2));
+    const NodeIdx r = tree.child(it->second, 3);
+    bool same = params.size() == f.params.size() && f.type_params.empty() && f.error == type::None && f.from.empty();
+    same = same && f.result == (r == kNoNode ? type::Void : type_of(place, r));
+    for (std::size_t i = 0; same && i < params.size(); ++i) same = f.params[i].type == type_of(place, tree.child(params[i], 1));
+    if (same) return;
+    for (const ParamDecl& p : f.params)
+        if (p.type == type::Error) return;
+    const std::string right(text(h.module, it->second));
+    diag_.report(msg("E0340"), ast(f.module).span(f.node), {std::string(names_.text(f.name)), h.name, right}).fix(ast(f.module).span(f.node), right);
+}
+
+bool Resolver::explain_c_name(std::uint32_t module, SymId name, Span at) {
+    const std::string word(names_.text(name));
+    for (const std::uint32_t i : program_.modules[module].headers) {
+        const CImport& h = program_.headers[i];
+        for (const CHeader::Skipped& s : h.info.skipped)
+            if (s.name == word) return diag_.report(msg("E0339", "problem"), at, {word, h.name, s.why}), true;
+        const auto it = h.functions.find(name);
+        if (it == h.functions.end()) continue;
+        Diagnostic& d = diag_.report(msg("E0341"), at, {word, h.name, std::string(text(h.module, it->second))});
+        const Ast& tree = ast(module);
+        for (const NodeIdx n : tree.children(tree.root)) {
+            if (tree.kind(n) != NodeKind::Extern || tree.kind(tree.child(n, 2)) != NodeKind::Signatures) continue;
+            const Span last = tree.span(tree.children(tree.child(n, 2)).back());
+            d.fix({last.file, last.end, last.end}, "\n    " + std::string(text(h.module, it->second)));
+            break;
+        }
+        return true;
+    }
+    return false;
 }
 
 // ---- Types ----
@@ -427,7 +684,7 @@ TypeId Resolver::named_type(const Place& place, std::span<const NodeIdx> path, N
                     read_args(c.count, std::string(word));
                     if (c.kind == TypeKind::Map && !in_value) {
                         const TypeId key = program_.types.shallow(args[0]);
-                        if (is_float(key) || program_.types.kind(key) > TypeKind::Pieces || key == type::Void || key == type::Region) {
+                        if (is_float(key) || program_.types.kind(key) >= TypeKind::Pieces || key == type::Void || key == type::Region) {
                             const TypeKind k = program_.types.kind(key);
                             if (k != TypeKind::Var && key != type::Error)
                                 diag_.report(msg("E0260"), at, {name(key)});
@@ -435,6 +692,16 @@ TypeId Resolver::named_type(const Place& place, std::span<const NodeIdx> path, N
                     }
                     return program_.types.make(c.kind, 0, args);
                 }
+            const auto alias = [&](std::uint32_t h) -> TypeId {
+                const CImport& c = program_.headers[h];
+                const auto it = c.aliases.find(first);
+                if (it == c.aliases.end()) return type::None;
+                read_args(0, std::string(word));
+                return type_of({c.module, {}, kNoIndex}, it->second);
+            };
+            if (const std::uint32_t h = program_.modules[place.module].header; h != kNoIndex) return alias(h);
+            for (const std::uint32_t h : program_.modules[place.module].headers)
+                if (const TypeId t = alias(h); t != type::None) return t;
             return type::None;
         }
     } else if (path.size() == 2) {
@@ -579,7 +846,7 @@ void Resolver::enum_body(std::uint32_t index) {
 void Resolver::signature(FnDecl& f) {
     const Ast& tree = ast(f.module);
     TypeTable& types = program_.types;
-    const NodeIdx sig = tree.child(f.node, 1);
+    const NodeIdx sig = signature_of(tree, f.node);
     const Place place{f.module, f.type_params, f.owner};
     const auto slice = [&](TypeId t, NodeIdx at) {
         if (types.kind(t) != TypeKind::Slice) return t;
@@ -602,7 +869,7 @@ void Resolver::signature(FnDecl& f) {
             made.type = slice(type_of(place, t), t);
         } else if (is_self) {
             made.type = types.view(types.make(TypeKind::Struct, f.owner, std::vector<TypeId>(program_.structs[f.owner].params)));
-        } else if (f.pub || !f.type_params.empty()) {
+        } else if (f.pub || !f.type_params.empty() || f.header != kNoIndex) {
             diag_.report(msg("E0220"), tree.span(n), {std::string(names_.text(made.name)), f.pub ? "`pub`" : "generic"});
         } else {
             made.type = types.new_var(VarKind::Any);
@@ -621,7 +888,7 @@ void Resolver::signature(FnDecl& f) {
         f.result = slice(type_of(place, value), value);
         if (f.error != type::None && f.error != type::Error && f.error == f.result)
             diag_.report(msg("E0277"), tree.span(r), {name(f.error)});
-    } else if (!f.pub && f.type_params.empty()) {
+    } else if (!f.pub && f.type_params.empty() && f.header == kNoIndex) {
         f.result = types.new_var(VarKind::Any);
         f.infers_result = true;
     }

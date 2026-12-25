@@ -1,0 +1,74 @@
+// A small database in memory.
+@c_import("sqlite3.h")
+extern "C":
+    fn sqlite3_open(filename: c_str, ppDb: rawptr) -> c_int
+    fn sqlite3_close(arg1: rawptr) -> c_int
+    fn sqlite3_errmsg(arg1: rawptr) -> c_str
+    fn sqlite3_exec(arg1: rawptr, sql: c_str, callback: rawptr, arg4: rawptr, errmsg: rawptr) -> c_int
+    fn sqlite3_prepare_v2(db: rawptr, zSql: c_str, nByte: c_int, ppStmt: rawptr, pzTail: rawptr) -> c_int
+    fn sqlite3_bind_text(arg1: rawptr, arg2: c_int, arg3: c_str, arg4: c_int, arg5: rawptr) -> c_int
+    fn sqlite3_step(arg1: rawptr) -> c_int
+    fn sqlite3_column_int64(arg1: rawptr, iCol: c_int) -> sqlite3_int64
+    fn sqlite3_column_text(arg1: rawptr, iCol: c_int) -> rawptr
+    fn sqlite3_finalize(pStmt: rawptr) -> c_int
+
+enum SqlError:
+    Failed(message: String)
+
+// Closes the database when it ends, so nothing uses it afterwards.
+struct Database:
+    db: rawptr
+
+    fn drop(self: inout Database):
+        close(self.db)
+
+// `db` comes from sqlite3_open, and drop runs once.
+@trusted
+fn close(db: rawptr):
+    sqlite3_close(db)
+
+// sqlite3_errmsg gives a text that stays until the next call.
+@trusted
+fn failed(db: rawptr) -> SqlError:
+    return SqlError.Failed(sqlite3_errmsg(db).text() ?? "no message")
+
+// sqlite3_open writes one address into `db`.
+@trusted
+fn open(path: str) -> Database ! SqlError:
+    var db = rawptr.null()
+    let status = sqlite3_open(path, rawptr(inout db))
+    if status != SQLITE_OK:
+        let e = failed(db)
+        close(db)
+        return e
+    return Database.{ db: db }
+
+// Nothing of `sql` is kept after the call.
+@trusted
+fn run(d: view Database, sql: str) -> void ! SqlError:
+    if sqlite3_exec(d.db, sql, rawptr.null(), rawptr.null(), rawptr.null()) != SQLITE_OK:
+        return failed(d.db)
+
+// The statement ends before the function does. The texts of a row are copied before the next step.
+@trusted
+fn older(d: view Database, age: i64) -> List<String> ! SqlError:
+    var s = rawptr.null()
+    if sqlite3_prepare_v2(d.db, "SELECT name, age FROM people WHERE age > {age} ORDER BY age", -1, rawptr(inout s), rawptr.null()) != SQLITE_OK:
+        return failed(d.db)
+    var out: List<String> = []
+    while sqlite3_step(s) == SQLITE_ROW:
+        let name = sqlite3_column_text(s, 0).text() ?? "nobody"
+        let years = sqlite3_column_int64(s, 1)
+        out.append("{name} is {years}")
+    if sqlite3_finalize(s) != SQLITE_OK:
+        return failed(d.db)
+    return out
+
+pub fn main() -> void ! SqlError:
+    let d = try open(":memory:")
+    try run(d, "CREATE TABLE people (name TEXT, age INTEGER)")
+    try run(d, "INSERT INTO people VALUES ('Ada', 36), ('Grace', 85), ('Zoë', 7), ('Alan', 41)")
+    for line in try older(d, 30):
+        print(line)
+    run(d, "SELECT wrong") catch |e|:
+        print("{e}")

@@ -41,7 +41,15 @@ public:
 
     std::string type(TypeId t);    // "int64_t", "const Point *"
     std::string name_of(TypeId t); // for use inside other names: "i64", "List_i64"
-    std::string field_name(SymId name) const { return safe_name(names_.text(name)); }
+    std::string field_name(SymId name) const {
+        const std::string out = safe_name(names_.text(name));
+        return macros_.contains(out) ? out + '_' : out;
+    }
+    // Names that a C header uses. A macro even changes the names of fields.
+    void reserve(const std::set<std::string>& names, const std::set<std::string>& macros) {
+        taken_.insert(names.begin(), names.end());
+        macros_.insert(macros.begin(), macros.end());
+    }
     std::string case_name(TypeId owner, std::uint32_t index); // the constant that says which case it is
     std::string tag(TypeId t, const std::string& place) const; // the case of an enum value
 
@@ -92,7 +100,7 @@ private:
     std::string body(TypeId t, std::string_view what, const std::string& name, std::string& signature);
 
     std::map<std::string, std::string> globals_;
-    std::set<std::string> taken_;
+    std::set<std::string> taken_, macros_;
     std::vector<TypeId> used_;
     std::set<TypeId> seen_;
     std::set<TypeId> defined_;

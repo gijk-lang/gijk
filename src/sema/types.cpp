@@ -5,7 +5,7 @@
 namespace gijk {
 
 TypeTable::TypeTable() {
-    for (std::uint32_t k = 0; k <= id_of(TypeKind::Pieces); ++k) nodes_.push_back({static_cast<TypeKind>(k), false, 0, 0, 0});
+    for (std::uint32_t k = 0; k <= type::LastPlain; ++k) nodes_.push_back({static_cast<TypeKind>(k), false, 0, 0, 0});
 }
 
 TypeId TypeTable::make(TypeKind kind, std::uint32_t data, std::span<const TypeId> args) {

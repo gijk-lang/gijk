@@ -5,6 +5,7 @@
 #include "core/source.hpp"
 #include "frontend/ast.hpp"
 #include "frontend/token.hpp"
+#include "sema/c_header.hpp"
 #include "sema/types.hpp"
 
 #include <cstdint>
@@ -25,6 +26,7 @@ enum class Builtin : std::uint8_t {
     TextLines, TextSplit, TextTrim, TextContains, TextAsStr, TextPush, TextTryPush,
     PoolInsert, PoolGet, PoolGetMut, PoolRemove,
     RegionReset,
+    RawOf, RawNull, RawIsNull, RawBytes, CText, // rawptr and c_str
     ReadFile, // only for the standard library
 };
 
@@ -76,6 +78,8 @@ struct StructDecl {
     std::vector<Field> fields;
     std::vector<std::uint32_t> methods; // functions, with and without self
     std::uint32_t drop = kNoIndex;      // fn drop(self: inout T)
+    std::string c_type;                 // of a struct from a C header: "struct tm". Its fields have the names in `c_fields`
+    std::vector<std::string> c_fields;
 };
 
 struct EnumCase {
@@ -139,6 +143,8 @@ struct FnDecl {
     std::vector<Local> locals; // the parameters first
     std::vector<std::uint32_t> from; // parameters after `from`, as they are written
     bool export_c = false;           // @export_c
+    bool trusted = false;            // @trusted
+    std::uint32_t header = kNoIndex; // of a C function: index into Program::headers. Its node is only a FnSig
 };
 
 struct Declared {
@@ -157,7 +163,22 @@ struct Module {
     Ast ast;
     std::unordered_map<SymId, Declared> names;
     std::vector<NodeInfo> info; // one for each node of `ast`
+    std::vector<std::uint32_t> headers; // that its `extern` blocks read, indexes into Program::headers
+    std::uint32_t header = kNoIndex;    // it stands for this one
 };
+
+// A C header. What it declares is a module of its own, written as Gijk code.
+struct CImport {
+    std::string name;
+    std::string folder;
+    std::uint32_t module = kNoIndex;
+    CHeader info;
+    std::unordered_map<SymId, NodeIdx> aliases;   // names of types, and the types
+    std::unordered_map<SymId, NodeIdx> functions; // their FnSig
+};
+
+// `pub fn f` or a line of an `extern` block: the FnSig.
+inline NodeIdx signature_of(const Ast& tree, NodeIdx fn) { return tree.kind(fn) == NodeKind::FnSig ? fn : tree.child(fn, 1); }
 
 struct Program {
     std::vector<Module> modules; // the first one has main; the second one is always known by every file
@@ -165,6 +186,7 @@ struct Program {
     std::vector<EnumDecl> enums;
     std::vector<ConstDecl> consts;
     std::vector<FnDecl> functions;
+    std::vector<CImport> headers;
     std::vector<SymId> type_params;
     std::vector<std::vector<TypeId>> type_lists{{}};
     std::uint32_t main = kNoIndex; // index into functions

@@ -23,7 +23,7 @@ struct Checked {
     std::string locals; // of the first function in the main file: "x: i64, y: str"
 };
 
-Checked checked(const std::string& text, const Files& files = {}, bool needs_main = false) {
+Checked checked(const std::string& text, const Files& files = {}, bool needs_main = false, const HeaderReader& headers = nullptr) {
     SourceManager sources;
     DiagnosticEngine diag(sources);
     Interner names;
@@ -31,7 +31,7 @@ Checked checked(const std::string& text, const Files& files = {}, bool needs_mai
     const Program p = analyze(sources, main, names, diag, [&](const std::string& path) -> std::optional<std::string> {
         const auto it = files.find(path);
         return it == files.end() ? std::nullopt : std::optional(it->second);
-    }, needs_main);
+    }, needs_main, headers);
     Checked out;
     for (const Diagnostic& d : diag.all()) out.codes += (out.codes.empty() ? "" : " ") + std::string(d.info().code);
     out.shown = diag.render_terminal();
@@ -118,7 +118,6 @@ const Rejected kRejected[] = {
     {"E0204", "fn a():\n    return\nfn a():\n    return\n"},
     {"E0204", "enum E:\n    A\n    A\n"},
     {"E0205", "| parallel:\n    print(1)"},
-    {"E0205", "@trusted\nfn a():\n    return\n"},
     {"E0205", "contract C:\n    fn f(self: view C)\n"},
     {"E0205", "| let a = |x| x"},
     {"E0205", "@test\nfn a():\n    return\n"},
@@ -274,6 +273,7 @@ void rejected() {
     CHECK_SAME(checked("fn a():\n    return\n", {}, true).codes, "E0272");
     CHECK_SAME(checked("fn main():\n    return\n", {}, true).codes, "E0273");
     tested.insert({"E0272", "E0273", "E0208", "E0334"}); // see modules()
+    tested.insert({"E0336", "E0337", "E0338", "E0339"}); // see c_headers(), also E034x
     for (const CodeInfo& m : kMessages)
         if ((m.code.starts_with("E02") || m.code.starts_with("E033")) && !tested.contains(std::string(m.code))) {
             std::printf("no test for %.*s\n", static_cast<int>(m.code.size()), m.code.data());
@@ -300,6 +300,82 @@ void modules() {
     // All exports of a program share the names of C.
     CHECK_SAME(checked("import shapes\n@export_c\npub fn twice(n: i64) -> i64:\n    return n\n", {{"shapes.gijk", "@export_c\npub fn twice(n: i64) -> i64:\n    return n\n"}}).codes, "E0334");
     CHECK_SAME(checked("import tools.math\nfn f():\n    print(math.twice(2))\n", files).codes, "");
+}
+
+// What src/cimport would find in a header.
+CHeader header(const std::string& name, const std::string&) {
+    CHeader h;
+    h.file = name;
+    if (name != "h.h") {
+        h.error = "clang does not find it";
+        return h;
+    }
+    h.functions["add"] = {{{"a", "c_int"}, {"b", "c_int"}}, "c_int", ""};
+    h.functions["send"] = {{{"p", "rawptr"}, {"text", "c_str"}}, "", ""};
+    h.functions["name"] = {{}, "c_str", ""};
+    h.functions["open"] = {{}, "rawptr", ""};
+    h.functions["turn"] = {{{"p", "pair"}, {"m", "mode"}}, "pair", ""};
+    h.functions["many"] = {{}, "", "it takes any number of values"};
+    h.structs = {{"pair", "struct pair", {{"x", "f64"}, {"p", "rawptr"}}, {"x", "p"}}};
+    h.constants = {{"LIMIT", "c_int", "16"}, {"TITLE", "str", "\"x\""}};
+    h.aliases = {{"mode", "c_int"}, {"size", "u64"}};
+    h.skipped = {{"either", "Gijk has no unions"}};
+    return h;
+}
+
+// Stage 3: @c_import, @trusted, rawptr and c_str.
+void c_headers() {
+    const std::string block = "@c_import(\"h.h\")\nextern \"C\":\n    fn add(a: c_int, b: c_int) -> c_int\n    fn send(p: rawptr, text: c_str)\n    fn name() -> c_str\n"
+                              "    fn open() -> rawptr\n    fn turn(p: pair, m: mode) -> pair\n\n";
+    const auto codes = [&](const std::string& text) {
+        const Checked c = checked(text, {}, false, header);
+        return c.codes;
+    };
+    const auto trusted = [&](const std::string& lines) { return codes(block + "// Why.\n@trusted\n" + body(lines)); };
+    // Must pass.
+    CHECK_SAME(trusted("print(add(1, LIMIT))"), "");
+    CHECK_SAME(trusted("var xs = [1, 2]\nsend(rawptr(inout xs), \"a\")\nsend(rawptr(view xs), name())\nsend(rawptr.null(), \"{xs.len}\")"), "");
+    CHECK_SAME(trusted("let p = turn(pair.{ x: 1.5 }, 3)\nprint(p.x)\nprint(p.p.is_null())"), "");
+    CHECK_SAME(trusted("print(name().text() ?? \"-\")\nprint(TITLE)\nprint(open().copy_bytes(2))\nlet s = size(3)\nprint(s)"), "");
+    // Types and constants of the header are for everybody in the file.
+    CHECK_SAME(codes(block + "fn f(p: pair) -> mode:\n    print(p.x)\n    return LIMIT\n"), "");
+    CHECK_SAME(codes(block + "struct pair:\n    a: str\nfn f(p: pair):\n    print(p.a)\n"), "E0340"); // the own name wins, so the line is wrong
+    CHECK_SAME(codes("@trusted\nfn a():\n    return\n"), "");
+
+    // Must be rejected.
+    CHECK_SAME(codes(block + body("print(add(1, 2))")), "E0342");
+    CHECK_SAME(codes(block + body("let xs = [1]\nlet p = rawptr(view xs)\nprint(p.is_null())")), "E0342");
+    CHECK_SAME(codes(block + "fn f(p: rawptr):\n    print(p.text())\n"), "E0342");
+    CHECK_SAME(codes(block + "fn f(p: rawptr):\n    print(p.copy_bytes(1))\n"), "E0342");
+    CHECK_SAME(trusted("let f = |x: c_int| add(x, 1)"), "E0205");
+    CHECK_SAME(trusted("print(add(1.5, 2))"), "E0211");
+    CHECK_SAME(trusted("print(add(u8(1), 2))"), "E0211");
+    CHECK_SAME(trusted("let xs = [\"a\"]\nsend(rawptr(view xs), \"\")"), "E0343");
+    CHECK_SAME(trusted("let xs = [1]\nsend(rawptr(xs), \"\")"), "E0343");
+    CHECK_SAME(trusted("let xs = [1]\nsend(xs, \"\")"), "E0210");
+    CHECK_SAME(trusted("let t: view str = name()"), "E0210");
+    CHECK_SAME(codes("@c_import(\"h.h\")\nextern \"C\":\n    fn add(a: i64, b: c_int) -> c_int\n"), "E0340");
+    CHECK_SAME(codes("@c_import(\"h.h\")\nextern \"C\":\n    fn add(a: c_int) -> c_int\n"), "E0340");
+    CHECK_SAME(codes("@c_import(\"h.h\")\nextern \"C\":\n    fn open() -> c_str\n"), "E0340");
+    CHECK_SAME(codes("@c_import(\"h.h\")\nextern \"C\":\n    fn open()\n"), "E0340");
+    CHECK_SAME(codes("@c_import(\"h.h\")\nextern \"C\":\n    fn name() -> c_str\n@trusted\nfn f():\n    print(add(1, 2))\n"), "E0341");
+    CHECK_SAME(codes("@c_import(\"h.h\")\nextern \"C\":\n    fn plus(a: c_int) -> c_int\n"), "E0339");
+    CHECK_SAME(codes("@c_import(\"h.h\")\nextern \"C\":\n    fn many()\n"), "E0339");
+    CHECK_SAME(codes(block + "fn f(a: view either):\n    return\n"), "E0339");
+    CHECK_SAME(codes("@c_import(\"other.h\")\nextern \"C\":\n    fn add(a: c_int) -> c_int\n"), "E0338");
+    CHECK_SAME(codes("extern \"C\":\n    fn add(a: c_int, b: c_int) -> c_int\n"), "E0337");
+    CHECK_SAME(codes("@c_import(\"h.h\")\nextern \"Rust\":\n    fn name() -> c_str\n"), "E0337");
+    CHECK_SAME(codes("@c_import\nextern \"C\":\n    fn name() -> c_str\n"), "E0336");
+    CHECK_SAME(codes("@c_import(1)\nextern \"C\":\n    fn name() -> c_str\n"), "E0336");
+    CHECK_SAME(codes("@c_import(\"h.h\")\nfn f():\n    return\n"), "E0335");
+    CHECK_SAME(codes("@trusted\nstruct S:\n    a: i64\n"), "E0335");
+    CHECK_SAME(codes("@trusted\n@trusted\nfn f():\n    return\n"), "E0335");
+    CHECK_SAME(codes("@trusted(1)\nfn f():\n    return\n"), "E0335");
+    CHECK_SAME(codes("@c_import(\"h.h\", sandbox = true)\nextern \"C\":\n    fn name() -> c_str\n"), "E0205"); // step 5.1
+
+    // The fix of a wrong line is the line of the header.
+    const Checked wrong = checked("@c_import(\"h.h\")\nextern \"C\":\n    fn add(x: i64) -> c_int\n", {}, false, header);
+    CHECK_SAME(wrong.fixed, "@c_import(\"h.h\")\nextern \"C\":\n    fn add(a: c_int, b: c_int) -> c_int\n");
 }
 
 // The message must say where the needed type comes from.
@@ -365,6 +441,7 @@ int main() {
     smart_casts();
     rejected();
     modules();
+    c_headers();
     messages();
     random_programs();
     return check::result();

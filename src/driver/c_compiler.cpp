@@ -73,6 +73,8 @@ std::vector<std::string> compiler(const TempFolder& folder, const CompileOptions
     if (options.optimize == "-O0" || options.sanitize) command.emplace_back("-g");
     if (options.sanitize)
         for (const char* flag : {"-fsanitize=address,undefined", "-fno-sanitize-recover=all"}) command.emplace_back(flag);
+    if (options.imports_c) command.emplace_back("-fno-strict-aliasing");
+    for (const std::string& f : options.folders) command.push_back("-I" + f);
 #ifdef __linux__
     command.emplace_back("-fstack-clash-protection"); // a large function cannot step over the end of the stack
 #endif
@@ -92,7 +94,10 @@ CompileResult compile_c(const TempFolder& folder, std::string_view code, const f
     const std::vector<std::string> command = compiler(folder, options, used);
     if (command.empty()) return CompileResult::NoCompiler;
     std::vector<std::string> rest{source.string(), "-o", program.string()};
-#ifndef _WIN32
+#ifdef _WIN32
+    rest.insert(rest.end(), options.link.begin(), options.link.end());
+#else
+    rest.insert(rest.end(), options.link.begin(), options.link.end());
     rest.emplace_back("-lm");
 #endif
     return runs(command, rest) ? CompileResult::Done : CompileResult::Failed;
@@ -106,7 +111,9 @@ CompileResult compile_library(const TempFolder& scratch, const fs::path& folder,
 #ifdef _WIN32
     const std::string fixed = name + ".lib", shared = name + ".dll";
     if (!runs(command, {"-c", source, "-o", object})) return CompileResult::Failed;
-    if (!runs(command, {"-shared", "-DGIJK_DLL", source, "-o", (folder / shared).string(), "-Xlinker", "/IMPLIB:" + (folder / (shared + ".lib")).string()}))
+    std::vector<std::string> link{"-shared", "-DGIJK_DLL", source, "-o", (folder / shared).string(), "-Xlinker", "/IMPLIB:" + (folder / (shared + ".lib")).string()};
+    link.insert(link.end(), options.link.begin(), options.link.end());
+    if (!runs(command, link))
         return CompileResult::Failed;
     made = {fixed, shared, shared + ".lib"};
     const std::string out = "/OUT:" + (folder / fixed).string();
@@ -121,7 +128,9 @@ CompileResult compile_library(const TempFolder& scratch, const fs::path& folder,
 #endif
     const std::string fixed = "lib" + name + ".a";
     if (!runs(command, {"-c", "-fPIC", "-fvisibility=hidden", source, "-o", object})) return CompileResult::Failed;
-    std::vector<std::string> link{object, "-o", (folder / shared).string(), "-lm"};
+    std::vector<std::string> link{object, "-o", (folder / shared).string()};
+    link.insert(link.end(), options.link.begin(), options.link.end());
+    link.emplace_back("-lm");
     link.insert(link.begin(), kind.begin(), kind.end());
     if (!runs(command, link)) return CompileResult::Failed;
     made = {fixed, shared};

@@ -38,6 +38,9 @@ struct CompileOptions {
     std::string compiler; // empty: the first one that works
     std::string optimize = "-O2";
     bool sanitize = false;
+    std::vector<std::string> folders;     // -I
+    std::vector<std::string> link;        // -l and -L, in the order they were given
+    bool imports_c = false;               // values can be changed through other types
 };
 
 enum class CompileResult { Done, NoCompiler, NoArchiver, Failed };

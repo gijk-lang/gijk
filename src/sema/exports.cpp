@@ -156,7 +156,7 @@ private:
 } // namespace
 
 bool is_c_plain(Program& program, TypeId t) {
-    if (t == type::Bool || is_number(t) || program.is_plain_enum(t)) return true;
+    if (t == type::Bool || is_number(t) || t == type::Raw || t == type::CStr || program.is_plain_enum(t)) return true;
     if (program.types.kind(t) != TypeKind::Struct) return false;
     const StructDecl& d = program.structs[program.types.data(t)];
     if (d.drop != kNoIndex || d.fields.empty()) return false;

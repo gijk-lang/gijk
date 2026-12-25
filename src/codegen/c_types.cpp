@@ -64,8 +64,8 @@ constexpr std::array kScalars = std::to_array<std::pair<std::string_view, std::s
     {"i8", "int8_t"}, {"i16", "int16_t"}, {"i32", "int32_t"}, {"i64", "int64_t"}, {"isize", "ptrdiff_t"},
     {"u8", "uint8_t"}, {"u16", "uint16_t"}, {"u32", "uint32_t"}, {"u64", "uint64_t"}, {"usize", "size_t"},
     {"f32", "float"}, {"f64", "double"}, {"str", "GijkStr"}, {"String", "GijkString"}, {"Region", "GijkRegion"},
-    {"Pieces", "GijkPieces"}});
-static_assert(kScalars.size() == id_of(TypeKind::Pieces) + 1);
+    {"Pieces", "GijkPieces"}, {"rawptr", "void *"}, {"c_str", "const char *"}});
+static_assert(kScalars.size() == type::LastPlain + 1);
 } // namespace
 
 bool Types::is_pointer(TypeId t) const {
@@ -220,7 +220,13 @@ void Types::define(TypeId t) {
             out += comments_above(d.module, ast.span(f.node).start, 1);
             out += part(program_.field_type(t, f), field_name(f.name));
         }
-        out_types += comments_above(d.module, ast.span(d.node).start, 0);
+        if (d.c_type.empty()) out_types += comments_above(d.module, ast.span(d.node).start, 0);
+        else {
+            std::string same = "sizeof(" + name + ") == sizeof(" + d.c_type + ')';
+            for (std::size_t i = 0; i < d.fields.size(); ++i)
+                same += " &&\n              offsetof(" + name + ", " + field_name(d.fields[i].name) + ") == offsetof(" + d.c_type + ", " + d.c_fields[i] + ')';
+            functions_ += "static_assert(" + same + ", \"another layout than in C\");\n";
+        }
         break;
     }
     default: {
@@ -487,6 +493,16 @@ std::string Types::body(TypeId t, std::string_view what, const std::string& name
             for (const Field& f : program_.structs[types_.data(t)].fields)
                 if (const TypeId ft = program_.field_type(t, f); can_be_invalid(ft)) fields(valid(ft, "value->" + field_name(f.name)));
         return out + ";\n";
+    }
+
+    if (what == "of_c") { // ?String of a text from C. None when it is null or not UTF-8
+        start(self, "const char *c, const char *file, uint32_t line)");
+        return "    if (c == nullptr) return " + none(type::String) + ";\n    const GijkStr text = {c, __builtin_strlen(c)};\n    if (!gijk_is_utf8(text)) return " +
+               none(type::String) + ";\n    return " + some(type::String, "gijk_str_copy(text, nullptr, file, line)") + ";\n";
+    }
+    if (what == "of_raw") { // List<u8>
+        start(self, "const void *c, size_t len, const char *file, uint32_t line)");
+        return "    if (c == nullptr && len != 0) gijk_trap(\"there is nothing to copy: the address is null\", file, line);\n    return " + self + "_of((uint8_t *)c, len, nullptr, file, line);\n";
     }
 
     if (what == "show" || what == "show_plain") {
