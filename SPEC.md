@@ -117,6 +117,15 @@ pub fn main() -> void ! Error:
     print("{orders.len} orders")
 ```
 
+### `from`: where a result gets its memory
+
+`from` names the parameters that a result looks at or takes its memory from. The caller trusts it, so the function is checked against it. It can be left out when there is only one possible answer:
+
+- A result that looks at something, such as `str` or `view T`, comes from the only `view`, `str` or `inout` parameter.
+- A result that owns its memory comes from the only parameter that can give it some, when that one is passed by value: `fn person(name: String) -> Person`. Numbers and views do not count, because they give no memory.
+
+In every other case it is written, `-> Person from first, last`, when the result does hold one of them. The result is usable while everything after `from` is there. The second rule differs from section 2.5 of the plan, which always asks for `from`; see DECISIONS.md.
+
 ## 3.5 Core library contracts
 
 ```gijk

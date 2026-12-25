@@ -7,6 +7,7 @@
 #include "fmt/printer.hpp"
 #include "hir/hir.hpp"
 #include "sema/checker.hpp"
+#include "verify/hir_sanity.hpp"
 #include "verify/region_checker.hpp"
 
 #include <algorithm>
@@ -258,6 +259,10 @@ private:
         Program program;
         std::vector<hir::Function> functions;
         if (!compile(*path, true, program, functions)) return show(kFailed);
+        if (const std::string wrong = verify::hir_sanity(program, sources_, names_, functions); !wrong.empty()) {
+            diag_.report(msg("E0911"), path->at, {wrong});
+            return show(kFailed);
+        }
         show(kDone); // warnings
         const std::string code = emit_c(program, sources_, names_, functions);
         if (out.empty()) out = fs::path(path->text).stem().string();

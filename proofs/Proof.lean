@@ -6,12 +6,14 @@ def Good (G : Glob) (b : Nat) : Val → Prop
   | .leaf => True
   | .node _ p e t => p ≤ b ∧ p < G.n ∧ G.ep p = e ∧ Good G b t
   | .cons h t => Good G b h ∧ Good G b t
+  | .pair _ a c => Good G b a ∧ Good G b c
 
 theorem Good.live {G b v} (h : Good G b v) : live G v = true := by
   induction v with
   | leaf => rfl
   | node i p e t ih => simp [Good] at h; simp [Gijk.live, h, ih h.2.2.2]
   | cons a t iha iht => simp [Good] at h; simp [Gijk.live, iha h.1, iht h.2]
+  | pair _ a t iha iht => simp [Good] at h; simp [Gijk.live, iha h.1, iht h.2]
 
 theorem good_of_live {G v} (h : live G v = true) : Good G (G.n - 1) v := by
   induction v with
@@ -20,6 +22,7 @@ theorem good_of_live {G v} (h : live G v = true) : Good G (G.n - 1) v := by
     simp [Gijk.live] at h
     exact ⟨by omega, h.1.1, h.1.2, ih h.2⟩
   | cons a t iha iht => simp [Gijk.live] at h; exact ⟨iha h.1, iht h.2⟩
+  | pair _ a t iha iht => simp [Gijk.live] at h; exact ⟨iha h.1, iht h.2⟩
 
 theorem Good.move {G G' b b' v} (h : Good G b v) (hb : b ≤ b')
     (hg : ∀ p, p ≤ b → p < G.n → p < G'.n ∧ G'.ep p = G.ep p) : Good G' b' v := by
@@ -30,6 +33,7 @@ theorem Good.move {G G' b b' v} (h : Good G b v) (hb : b ≤ b')
     have := hg p h1 h2
     exact ⟨by omega, this.1, by rw [this.2]; exact h3, ih h4⟩
   | cons a t iha iht => exact ⟨iha h.1, iht h.2⟩
+  | pair _ a t iha iht => exact ⟨iha h.1, iht h.2⟩
 
 theorem Good.mono {G b b' v} (h : Good G b v) (hb : b ≤ b') : Good G b' v :=
   h.move hb fun _ _ h => ⟨h, rfl⟩
@@ -40,6 +44,7 @@ theorem good_retag {G b p} (i : Nat) (v : Val) (h1 : p ≤ b) (h2 : p < G.n) :
   | leaf => trivial
   | node _ _ _ t ih => exact ⟨h1, h2, rfl, ih⟩
   | cons a t iha iht => exact ⟨iha, iht⟩
+  | pair _ a t iha iht => exact ⟨iha, iht⟩
 
 theorem good_append {G b a y} (i : Nat) (ha : Good G b a) (hy : Good G b y) :
     Good G b (appendVal i y a) := by
@@ -94,6 +99,103 @@ theorem outlives_sound {ρ F d G a b} (w : WF ρ F d G) (h : outlives a b = true
     | exact ha _
     | simp_all
 
+/-! A value whose parts are in several regions lasts as long as the shortest-lived of them. -/
+
+/-- The position of the shortest-lived region in the list. -/
+def top (ρ : Sym → Nat) : List Sym → Nat
+  | [] => 0
+  | r :: rs => max (ρ r) (top ρ rs)
+
+theorem le_top {ρ rs r} (h : r ∈ rs) : ρ r ≤ top ρ rs := by
+  induction rs with
+  | nil => simp at h
+  | cons a as ih =>
+    simp only [top]
+    rcases List.mem_cons.1 h with h | h
+    · subst h; omega
+    · have := ih h; omega
+
+theorem top_le {ρ rs b} (h : ∀ r ∈ rs, ρ r ≤ b) : top ρ rs ≤ b := by
+  induction rs with
+  | nil => simp [top]
+  | cons a as ih =>
+    have h1 := h a (by simp)
+    have h2 := ih fun r hr => h r (by simp [hr])
+    simp only [top]; omega
+
+theorem top_one {ρ r} : top ρ [r] = ρ r := by simp [top]
+
+theorem outlivesAll_sound {ρ F d G as bs} (w : WF ρ F d G) (h : outlivesAll as bs = true) : top ρ as ≤ top ρ bs := by
+  apply top_le
+  intro a ha
+  obtain ⟨b, hb, ho⟩ := List.any_eq_true.1 (List.all_eq_true.1 h a ha)
+  exact Nat.le_trans (outlives_sound w ho) (le_top hb)
+
+theorem mem_insertSym {s t l} : t ∈ insertSym s l ↔ t = s ∨ t ∈ l := by
+  induction l with
+  | nil => simp [insertSym]
+  | cons a as ih =>
+    simp only [insertSym]
+    split
+    · simp
+    · simp only [List.mem_cons, ih]
+      constructor
+      · rintro (h | h | h) <;> simp [h]
+      · rintro (h | h | h) <;> simp [h]
+
+/-- Leaving out regions that outlive another one does not make the value last longer. -/
+theorem addSym_top {ρ F d G l s} (w : WF ρ F d G) : top ρ l ≤ top ρ (addSym l s) ∧ ρ s ≤ top ρ (addSym l s) := by
+  unfold addSym
+  split
+  · rename_i h
+    obtain ⟨t, ht, ho⟩ := List.any_eq_true.1 h
+    exact ⟨Nat.le_refl _, Nat.le_trans (outlives_sound w ho) (le_top ht)⟩
+  · have hs : ρ s ≤ top ρ (insertSym s (l.filter fun h => !outlives h s)) := le_top (mem_insertSym.2 (.inl rfl))
+    refine ⟨top_le fun r hr => ?_, hs⟩
+    by_cases ho : outlives r s = true
+    · exact Nat.le_trans (outlives_sound w ho) hs
+    · exact le_top (mem_insertSym.2 (.inr (List.mem_filter.2 ⟨hr, by simp [ho]⟩)))
+
+theorem mem_addSym {l s t} (h : t ∈ addSym l s) : t ∈ l ∨ t = s := by
+  unfold addSym at h
+  split at h
+  · exact .inl h
+  · rcases mem_insertSym.1 h with h | h
+    · exact .inr h
+    · exact .inl (List.mem_filter.1 h).1
+
+theorem join_top {ρ F d G as bs} (w : WF ρ F d G) : top ρ as ≤ top ρ (join as bs) ∧ top ρ bs ≤ top ρ (join as bs) := by
+  induction bs generalizing as with
+  | nil => exact ⟨Nat.le_refl _, by simp [top]⟩
+  | cons b bs ih =>
+    have h1 := addSym_top (l := as) (s := b) w
+    have h2 := ih (as := addSym as b)
+    show top ρ as ≤ top ρ (join (addSym as b) bs) ∧ max (ρ b) (top ρ bs) ≤ top ρ (join (addSym as b) bs)
+    omega
+
+theorem mem_join {as bs t} (h : t ∈ join as bs) : t ∈ as ∨ t ∈ bs := by
+  induction bs generalizing as with
+  | nil => exact .inl h
+  | cons b bs ih =>
+    rcases ih (as := addSym as b) h with h | h
+    · rcases mem_addSym h with h | h
+      · exact .inl h
+      · exact .inr (by simp [h])
+    · exact .inr (by simp [h])
+
+def inScopeAll (d : Nat) (rs : List Sym) : Prop := ∀ r ∈ rs, inScope d r
+
+theorem inScope_one {d r} (h : inScope d r) : inScopeAll d [r] := by
+  intro s hs; simp at hs; subst hs; exact h
+
+theorem inScope_join {d as bs} (ha : inScopeAll d as) (hb : inScopeAll d bs) : inScopeAll d (join as bs) :=
+  fun r hr => (mem_join hr).elim (ha r) (hb r)
+
+theorem WF.top_lt {ρ F d G} (w : WF ρ F d G) {rs} (h : inScopeAll d rs) : top ρ rs < G.n := by
+  have h0 : 0 < G.n := by have := w.n; have := w.pos; omega
+  have : top ρ rs ≤ G.n - 1 := top_le fun r hr => by have := w.lt (h r hr); omega
+  omega
+
 theorem usable_sound {ρ F d G r} (w : WF ρ F d G) (h : usable F.regs.length d r = true) :
     evalS F r = some (ρ r) ∧ ρ r < G.n ∧ inScope d r := by
   cases r with
@@ -109,12 +211,12 @@ theorem usable_sound {ρ F d G r} (w : WF ρ F d G) (h : usable F.regs.length d 
 
 /-! ### The invariant -/
 
-def ViewOk (S : List (Nat × Sym)) (F : Frame) (G : Glob) (rv : Option RView) : Own → Prop
+def ViewOk (S : List (Nat × List Sym)) (F : Frame) (G : Glob) (rv : Option RView) : Own → Prop
   | .var x => has S x = true ∧ ∃ a, F.env x = some a ∧ rv = some (.var x a.id)
   | .par j => rv = some (.par j) ∧ ∃ a, F.pv j = some a ∧ Good G (F.base - 1) a
 
 structure Inv (S : St) (d : Nat) (ρ : Sym → Nat) (F : Frame) (G : Glob) : Prop where
-  s : ∀ x r, (x, r) ∈ S.s → inScope d r ∧ ∃ a, F.env x = some a ∧ Good G (ρ r) a
+  s : ∀ x r, (x, r) ∈ S.s → inScopeAll d r ∧ ∃ a, F.env x = some a ∧ Good G (top ρ r) a
   w : ∀ v o, (v, o) ∈ S.w → ViewOk S.s F G (F.vw v) o
 
 theorem has_iff {l x} : has l x = true ↔ ∃ r, (x, r) ∈ l := by
@@ -149,8 +251,8 @@ theorem Inv.kill {S d ρ F G} (i : Inv S d ρ F G) (x : Nat) (o : Option Val) :
       refine ⟨has_iff.2 ⟨r, by simp [Gijk.kill, hr, hy]⟩, ?_⟩
       simpa [upd, hy] using h2
 
-theorem Inv.set {S d ρ F G} (i : Inv S d ρ F G) (x : Nat) {r a} (hr : inScope d r)
-    (ha : Good G (ρ r) a) :
+theorem Inv.set {S d ρ F G} (i : Inv S d ρ F G) (x : Nat) {r a} (hr : inScopeAll d r)
+    (ha : Good G (top ρ r) a) :
     Inv (setVar S x r) d ρ { F with env := upd F.env x (some a) } G := by
   have k := i.kill x (some a)
   constructor
@@ -181,8 +283,8 @@ theorem Inv.setView {S d ρ F G} (i : Inv S d ρ F G) (v : Nat) {o rv}
 
 /-- Passing to a smaller state, possibly after regions ended. -/
 theorem Inv.shrink {S d ρ F G} (i : Inv S d ρ F G) {s w d' G'}
-    (hs : ∀ x r, (x, r) ∈ s → (x, r) ∈ S.s ∧ inScope d' r ∧
-      ∀ p, p ≤ ρ r → p < G.n → p < G'.n ∧ G'.ep p = G.ep p)
+    (hs : ∀ x r, (x, r) ∈ s → (x, r) ∈ S.s ∧ inScopeAll d' r ∧
+      ∀ p, p ≤ top ρ r → p < G.n → p < G'.n ∧ G'.ep p = G.ep p)
     (hw : ∀ e, e ∈ w → e ∈ S.w)
     (hb : ∀ p, p ≤ F.base - 1 → p < G.n → p < G'.n ∧ G'.ep p = G.ep p) :
     Inv (norm s w) d' ρ F G' := by
@@ -204,7 +306,8 @@ theorem Inv.glob {S d ρ F G} (i : Inv S d ρ F G) {G' d'} (hd : d ≤ d') (hn :
   · intro x r h
     obtain ⟨h1, a, h2, h3⟩ := i.s x r h
     refine ⟨?_, a, h2, h3.move (Nat.le_refl _) fun p _ hp => ⟨by omega, he p hp⟩⟩
-    cases r <;> simp_all [inScope]; omega
+    intro q hq; have := h1 q hq
+    cases q <;> simp_all [inScope]; omega
   · intro v o h
     have := i.w v o h
     cases o with
@@ -214,7 +317,7 @@ theorem Inv.glob {S d ρ F G} (i : Inv S d ρ F G) {G' d'} (hd : d ≤ d') (hn :
     | var x => exact this
 
 theorem Inv.read {S d ρ F G} (i : Inv S d ρ F G) {x r} (h : look S.s x = some r) :
-    ∃ a, read F G x = some a ∧ F.env x = some a ∧ Good G (ρ r) a ∧ inScope d r := by
+    ∃ a, read F G x = some a ∧ F.env x = some a ∧ Good G (top ρ r) a ∧ inScopeAll d r := by
   obtain ⟨h1, a, h2, h3⟩ := i.s x r (look_mem h)
   exact ⟨a, by simp [Gijk.read, h2, h3.live], h2, h3, h1⟩
 
@@ -291,9 +394,9 @@ theorem Inv.killAll {S d ρ F G} (i : Inv S d ρ F G) (xs : List Nat) (e : Nat �
       · simp [upd, hx]; exact h y (by simp [hx, hy]))
     exact this
 
-theorem Inv.setAll {S d ρ F G r} (i : Inv S d ρ F G) (hr : inScope d r) (xs : List Nat)
+theorem Inv.setAll {S d ρ F G r} (i : Inv S d ρ F G) (hr : inScopeAll d r) (xs : List Nat)
     (e : Nat → Option Val) (h : ∀ y, y ∉ xs → e y = F.env y)
-    (hx : ∀ x ∈ xs, ∃ a, e x = some a ∧ Good G (ρ r) a) :
+    (hx : ∀ x ∈ xs, ∃ a, e x = some a ∧ Good G (top ρ r) a) :
     Inv (setAll S r xs) d ρ { F with env := e } G := by
   induction xs generalizing S F with
   | nil => rw [frame_env F e fun y => h y (by simp)]; exact i
@@ -535,8 +638,8 @@ theorem main_sound {P : List Fn} (hP : ∀ fn ∈ P, checkFn newRules P fn = tru
       cases hc
       obtain ⟨h1, h2, h3⟩ := usable_sound w hu
       simp only [exec, h1, h2, if_true]
-      have := (i.set x h3 (a := .node G.fresh (ρ r) (G.ep (ρ r)) .leaf)
-        ⟨Nat.le_refl _, h2, rfl, trivial⟩).glob (G' := tick G) (Nat.le_refl _) (Nat.le_refl _) fun _ _ => rfl
+      have := (i.set x (inScope_one h3) (a := .node G.fresh (ρ r) (G.ep (ρ r)) .leaf)
+        ⟨Nat.le_of_eq top_one.symm, h2, rfl, trivial⟩).glob (G' := tick G) (Nat.le_refl _) (Nat.le_refl _) fun _ _ => rfl
       exact ⟨this, rfl, fun _ _ => rfl, rfl, rfl⟩
     | copy x y r =>
       simp only [check] at hc
@@ -548,7 +651,7 @@ theorem main_sound {P : List Fn} (hP : ∀ fn ∈ P, checkFn newRules P fn = tru
       obtain ⟨h1, h2, h3⟩ := usable_sound w hu
       obtain ⟨v, hv, _⟩ := i.read hy
       simp only [exec, hv, h1, h2, if_true]
-      have := (i.set x h3 (good_retag G.fresh v (Nat.le_refl _) h2)).glob (G' := tick G)
+      have := (i.set x (inScope_one h3) (good_retag G.fresh v (Nat.le_of_eq top_one.symm) h2)).glob (G' := tick G)
         (Nat.le_refl _) (Nat.le_refl _) fun _ _ => rfl
       exact ⟨this, rfl, fun _ _ => rfl, rfl, rfl⟩
     | copyV x y r =>
@@ -561,7 +664,7 @@ theorem main_sound {P : List Fn} (hP : ∀ fn ∈ P, checkFn newRules P fn = tru
       obtain ⟨h1, h2, h3⟩ := usable_sound w hu
       obtain ⟨v, hv, _⟩ := i.readV hy
       simp only [exec, hv, h1, h2, if_true]
-      have := (i.set x h3 (good_retag G.fresh v (Nat.le_refl _) h2)).glob (G' := tick G)
+      have := (i.set x (inScope_one h3) (good_retag G.fresh v (Nat.le_of_eq top_one.symm) h2)).glob (G' := tick G)
         (Nat.le_refl _) (Nat.le_refl _) fun _ _ => rfl
       exact ⟨this, rfl, fun _ _ => rfl, rfl, rfl⟩
     | move x y =>
@@ -572,6 +675,20 @@ theorem main_sound {P : List Fn} (hP : ∀ fn ∈ P, checkFn newRules P fn = tru
       obtain ⟨v, hv, _, hg, hs⟩ := i.read hy
       simp only [exec, hv]
       exact ⟨(i.kill y none).set x hs hg, rfl, fun _ _ => rfl, rfl, rfl⟩
+    | both x y z =>
+      simp only [check] at hc
+      split at hc <;> try contradiction
+      rename_i a b hy hz
+      split at hc <;> try contradiction
+      rename_i hyz
+      cases hc
+      obtain ⟨u, hu, _, hug, hus⟩ := i.read hy
+      obtain ⟨v, hv, _, hvg, hvs⟩ := i.read hz
+      simp only [exec, hu, hv, if_neg hyz]
+      have hj := join_top (as := a) (bs := b) w
+      have := (((i.kill y none).kill z none).set x (a := .pair G.fresh u v) (inScope_join hus hvs)
+        ⟨hug.mono hj.1, hvg.mono hj.2⟩).glob (G' := tick G) (Nat.le_refl _) (Nat.le_refl _) fun _ _ => rfl
+      exact ⟨this, rfl, fun _ _ => rfl, rfl, rfl⟩
     | append x y =>
       simp only [check] at hc
       split at hc <;> try contradiction
@@ -583,7 +700,7 @@ theorem main_sound {P : List Fn} (hP : ∀ fn ∈ P, checkFn newRules P fn = tru
       obtain ⟨v, hv, _, hvg, hvs⟩ := i.read hy
       simp only [exec, hu, hv, if_neg hxy.1]
       have := ((i.kill y none).set x hus (good_append G.fresh hug
-        (hvg.mono (outlives_sound w hxy.2)))).glob (G' := tick G) (Nat.le_refl _) (Nat.le_refl _) fun _ _ => rfl
+        (hvg.mono (outlivesAll_sound w hxy.2)))).glob (G' := tick G) (Nat.le_refl _) (Nat.le_refl _) fun _ _ => rfl
       exact ⟨this, rfl, fun _ _ => rfl, rfl, rfl⟩
     | pop x y =>
       simp only [check] at hc
@@ -654,11 +771,13 @@ theorem main_sound {P : List Fn} (hP : ∀ fn ∈ P, checkFn newRules P fn = tru
           · intro x r h
             obtain ⟨h1, h2⟩ := List.mem_filter.1 h
             have hs := (i2.s x r h1).1
-            have hd : inScope d r := by
-              cases r with
+            have hd : inScopeAll d r := by
+              intro q hq
+              have h2 := List.all_eq_true.1 h2 q hq
+              cases q with
               | loc j => simp [outlives] at h2; simp [inScope]; omega
               | _ => trivial
-            have := w.lt hd
+            have := w.top_lt hd
             exact ⟨h1, hd, fun p hp _ => ⟨by simp; omega, rfl⟩⟩
           · exact fun e h => h
           · intro p hp _
@@ -678,8 +797,11 @@ theorem main_sound {P : List Fn} (hP : ∀ fn ∈ P, checkFn newRules P fn = tru
       · intro x r h
         obtain ⟨h1, h2⟩ := List.mem_filter.1 h
         refine ⟨h1, (i.s x r h1).1, fun p hp hn => ⟨hn, ?_⟩⟩
-        have : ρ r < F.base + j := by
-          cases r with
+        have : top ρ r ≤ F.base + j - 1 := by
+          apply top_le
+          intro q hq
+          have h2 := List.all_eq_true.1 h2 q hq
+          cases q with
           | loc m => simp [outlives] at h2; rw [w.loc]; omega
           | heap => have := w.outer .heap (by simp); omega
           | dest => have := w.outer .dest (by simp); omega
@@ -742,15 +864,15 @@ theorem main_sound {P : List Fn} (hP : ∀ fn ∈ P, checkFn newRules P fn = tru
       -- meaning of the callee's static regions
       let ρ' : Sym → Nat := fun s => match s with
         | .heap => 0
-        | .dest => posOf ρ (G.n - 1) dst
-        | .arg j => posOf ρ 0 bs[j]?
+        | .dest => posOf (top ρ) (G.n - 1) dst
+        | .arg j => posOf (top ρ) 0 bs[j]?
         | .reg j => posOf id 0 rp[j]?
         | .loc m => G.n + m
-      have hbsSc : ∀ (j : Nat) (a : Sym), bs[j]? = some a → ρ a < G.n := by
+      have hbsSc : ∀ (j : Nat) (a : List Sym), bs[j]? = some a → top ρ a < G.n := by
         intro j a hj
         obtain ⟨x, _, hx⟩ := all?_mem' hbs (List.mem_of_getElem? hj)
-        obtain ⟨_, _, _, _, hs⟩ := i.read hx; exact w.lt hs
-      have hdstSc : ∀ a, dst = some a → inScope d a ∧ ∀ x ∈ ins, look S.s x = some a := by
+        obtain ⟨_, _, _, _, hs⟩ := i.read hx; exact w.top_lt hs
+      have hdstSc : ∀ a, dst = some a → inScopeAll d a ∧ ∀ x ∈ ins, look S.s x = some a := by
         intro a ha
         rcases hsd with ⟨_, h2⟩ | ⟨b, h1, h2, h3⟩
         · rw [h2] at ha; cases ha
@@ -791,12 +913,12 @@ theorem main_sound {P : List Fn} (hP : ∀ fn ∈ P, checkFn newRules P fn = tru
           | heap => show 0 < G.n; omega
           | loc m => exact absurd rfl (hs m)
           | dest =>
-            show posOf ρ (G.n - 1) dst < G.n
+            show posOf (top ρ) (G.n - 1) dst < G.n
             cases hd : dst with
             | none => simp [posOf]; omega
-            | some a => exact w.lt (hdstSc a hd).1
+            | some a => exact w.top_lt (hdstSc a hd).1
           | arg j =>
-            show posOf ρ 0 bs[j]? < G.n
+            show posOf (top ρ) 0 bs[j]? < G.n
             cases hd : bs[j]? with
             | none => simp [posOf]; omega
             | some a => exact hbsSc j a hd
@@ -806,8 +928,8 @@ theorem main_sound {P : List Fn} (hP : ∀ fn ∈ P, checkFn newRules P fn = tru
             | none => simp [posOf]; omega
             | some p => exact hrpSc j p hd
         · intro j
-          show posOf ρ 0 bs[j]? ≤
-            posOf ρ (G.n - 1) dst
+          show posOf (top ρ) 0 bs[j]? ≤
+            posOf (top ρ) (G.n - 1) dst
           cases hd : bs[j]? with
           | none => simp [posOf]
           | some a =>
@@ -816,10 +938,10 @@ theorem main_sound {P : List Fn} (hP : ∀ fn ∈ P, checkFn newRules P fn = tru
             | some b =>
               rw [hd2] at hflow
               simp [flowOk, newRules] at hflow
-              exact outlives_sound w (hflow a (List.mem_of_getElem? hd))
-      have hdstEq : ∀ a, dst = some a → ρ' .dest = ρ a := by
+              exact outlivesAll_sound w (hflow a (List.mem_of_getElem? hd))
+      have hdstEq : ∀ a, dst = some a → ρ' .dest = top ρ a := by
         intro a ha
-        show posOf ρ (G.n - 1) dst = ρ a
+        show posOf (top ρ) (G.n - 1) dst = top ρ a
         rw [ha]; rfl
       have i1 : Inv (startSt fn) 0 ρ' F1 G := by
         constructor
@@ -827,7 +949,7 @@ theorem main_sound {P : List Fn} (hP : ∀ fn ∈ P, checkFn newRules P fn = tru
           simp only [startSt, List.mem_append, List.mem_map, List.mem_range] at h
           rcases h with ⟨j, hj, he⟩ | ⟨j, hj, he⟩
           · injection he with q1 q2; subst q2; subst q1
-            refine ⟨trivial, ?_⟩
+            refine ⟨inScope_one trivial, ?_⟩
             have hx : j < bys.length := by omega
             have hxx := List.getElem?_eq_getElem hx
             obtain ⟨v, h1, h2⟩ := gbv j _ hxx
@@ -837,10 +959,10 @@ theorem main_sound {P : List Fn} (hP : ∀ fn ∈ P, checkFn newRules P fn = tru
             refine ⟨v, ?_, ?_⟩
             · show (bv ++ iv)[j]? = some v
               rw [List.getElem?_append_left (by omega)]; exact h1
-            · show Good G (posOf ρ 0 bs[j]?) v
+            · rw [top_one]; show Good G (posOf (top ρ) 0 bs[j]?) v
               rw [h3]; exact h6
           · injection he with q1 q2; subst q2; subst q1
-            refine ⟨trivial, ?_⟩
+            refine ⟨inScope_one trivial, ?_⟩
             have hx : j < ins.length := by omega
             have hxx := List.getElem?_eq_getElem hx
             obtain ⟨v, h1, h2⟩ := giv j _ hxx
@@ -850,7 +972,7 @@ theorem main_sound {P : List Fn} (hP : ∀ fn ∈ P, checkFn newRules P fn = tru
               rw [show fn.nby + j - bv.length = j by omega]; exact h1
             · rcases hsd with ⟨h3, _⟩ | ⟨b, h3, _, _⟩
               · rw [h3] at lis; simp at lis; omega
-              · rw [hdstEq b h3]
+              · rw [top_one, hdstEq b h3]
                 obtain ⟨a, h5, _, h6, _⟩ := i.read ((hdstSc b h3).2 _ (List.getElem_mem hx))
                 rw [h2] at h5; cases h5; exact h6
         · intro v o h
@@ -894,7 +1016,7 @@ theorem main_sound {P : List Fn} (hP : ∀ fn ∈ P, checkFn newRules P fn = tru
           rename_i a ha
           rw [← lb] at ha
           obtain ⟨v, h3, h4, h5, _⟩ := i2.read ha
-          exact ⟨v, h3, h4, h5.mono (outlives_sound w2 h1)⟩
+          exact ⟨v, h3, h4, h5.mono (by have := outlivesAll_sound w2 h1; rwa [top_one] at this)⟩
         have hall : ((List.range ins.length).all fun j =>
             (read F2 G2 (bys.length + j)).isSome) = true := by
           rw [List.all_eq_true]
@@ -946,30 +1068,53 @@ theorem main_sound {P : List Fn} (hP : ∀ fn ∈ P, checkFn newRules P fn = tru
           simp only [Bool.and_eq_true, decide_eq_true_eq] at hret
           obtain ⟨⟨ho, hx⟩, _⟩ := hret
           obtain ⟨v, h3, h4, h5, _⟩ := i2.read ha
-          have hle := outlives_sound w2 ho
-          have hsrc : ρ' src = ρ r ∧ inScope d r := by
+          have hle := outlivesAll_sound w2 ho
+          have hone : ∀ src r, mapRet dst bs regs src = some r → ρ' src ≤ top ρ r ∧ inScopeAll d r := by
+            intro src r hmr
             cases src with
-            | heap => simp [mapRet] at hmr; subst hmr; exact ⟨w.heap.symm, trivial⟩
-            | dest => simp [mapRet] at hmr; exact ⟨hdstEq r hmr, (hdstSc r hmr).1⟩
+            | heap => simp [mapRet] at hmr; subst hmr; exact ⟨Nat.zero_le _, inScope_one trivial⟩
+            | dest => simp [mapRet] at hmr; exact ⟨Nat.le_of_eq (hdstEq r hmr), (hdstSc r hmr).1⟩
             | loc m => simp [mapRet] at hmr
             | arg j =>
               simp only [mapRet] at hmr
               refine ⟨?_, ?_⟩
-              · show posOf ρ 0 bs[j]? = ρ r
-                rw [hmr]; rfl
+              · show posOf (top ρ) 0 bs[j]? ≤ top ρ r
+                rw [hmr]; exact Nat.le_refl _
               · obtain ⟨y, _, hy⟩ := all?_mem' hbs (List.mem_of_getElem? hmr)
                 obtain ⟨_, _, _, _, hs⟩ := i.read hy; exact hs
             | reg j =>
-              simp only [mapRet] at hmr
-              obtain ⟨p, h6, h7⟩ := grp j r hmr
-              obtain ⟨h8, _, h9⟩ := usable_sound w (List.all_eq_true.1 hregs r (List.mem_of_getElem? hmr))
+              simp only [mapRet, Option.map_eq_some_iff] at hmr
+              obtain ⟨q, hq, he⟩ := hmr
+              subst he
+              obtain ⟨p, h6, h7⟩ := grp j q hq
+              obtain ⟨h8, _, h9⟩ := usable_sound w (List.all_eq_true.1 hregs q (List.mem_of_getElem? hq))
               rw [h8] at h7; cases h7
-              refine ⟨?_, h9⟩
-              show posOf id 0 rp[j]? = ρ r
-              rw [h6]; rfl
+              refine ⟨?_, inScope_one h9⟩
+              show posOf id 0 rp[j]? ≤ top ρ [q]
+              rw [h6, top_one]; exact Nat.le_refl _
+          have hmany : ∀ srcs r, mapRets dst bs regs srcs = some r → top ρ' srcs ≤ top ρ r ∧ inScopeAll d r := by
+            intro srcs
+            induction srcs with
+            | nil => intro r h; simp [mapRets] at h
+            | cons c cs ihs =>
+              intro r h
+              cases cs with
+              | nil => rw [top_one]; exact hone c r h
+              | cons c2 cs2 =>
+                simp only [mapRets] at h
+                split at h <;> try contradiction
+                rename_i q1 q2 g1 g2
+                cases h
+                obtain ⟨a1, a2⟩ := hone c q1 g1
+                obtain ⟨b1, b2⟩ := ihs q2 g2
+                have hj := join_top (as := q1) (bs := q2) w
+                refine ⟨?_, inScope_join a2 b2⟩
+                show max (ρ' c) (top ρ' (c2 :: cs2)) ≤ _
+                omega
+          have hsrc := hmany _ _ hmr
           have hnx : ¬ (bys.length ≤ x ∧ x < bys.length + ins.length) := by omega
           simp only [h3, if_neg hnx]
-          exact ⟨iK.set res hsrc.2 (h5.mono (by rw [← hsrc.1]; exact hle)), n2,
+          exact ⟨iK.set res hsrc.2 (h5.mono (Nat.le_trans hle hsrc.1)), n2,
             fun p hp => e2 p (by omega), rfl, rfl⟩
         | view v j =>
           rw [hr] at hc hret

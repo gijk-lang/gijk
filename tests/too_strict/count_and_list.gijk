@@ -1,0 +1,12 @@
+// E0302: a number has no region, so it could be changed together with a list from any region (rule 2(c))
+fn add(names: inout List<String>, count: inout i64):
+    names.append("a")
+    count += 1
+
+pub fn main():
+    var count = 0
+    region r:
+        var names = List<String>.new() using r
+        add(inout names, inout count)
+        print(names.len)
+    print(count)

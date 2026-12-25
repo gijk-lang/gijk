@@ -1,0 +1,9 @@
+// E0302: `shout` makes a new text in no region, but its signature allows a result that ends with `s`
+fn shout(s: String) -> String:
+    return "{s}!"
+
+pub fn main():
+    var kept = List<String>.new()
+    region r:
+        kept.append(shout("hi {1}" using r))
+    print(kept.len)

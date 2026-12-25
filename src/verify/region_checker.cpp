@@ -4,7 +4,6 @@
 // What Gijk has and the model does not have is handled in the strict direction:
 // - A view can look at one part of a variable. Two different fields are separate, two indexes are not.
 // - `inout` can be a local variable or a result. It counts as a view that can also change what it looks at.
-// - A value made from several others is usable while all of their regions are there (class Regions).
 // - break, continue, return and try leave a block early. What holds there is joined like the two ways of an `if`.
 #include "verify/region_checker.hpp"
 
@@ -137,8 +136,8 @@ public:
         : program_(program), types_(program.types), sources_(sources), names_(names), f_(f), decl_(program.functions[f.decl]), diag_(diag) {}
 
     // def startSt (fn : Fn) : St :=
-    //   ⟨(List.range fn.nby).map (fun i => (i, Sym.arg i)) ++
-    //    (List.range fn.nin).map (fun i => (fn.nby + i, Sym.dest)),
+    //   ⟨(List.range fn.nby).map (fun i => (i, [Sym.arg i])) ++
+    //    (List.range fn.nin).map (fun i => (fn.nby + i, [Sym.dest])),
     //    (List.range fn.nvw).map fun j => (j, Own.par j)⟩
     void run() {
         now_.vars.resize(f_.locals.size());
@@ -170,7 +169,7 @@ private:
 
     // ---- Types ----
 
-    bool owns_memory(TypeId t) { return !program_.is_copy(t); }
+    bool owns_memory(TypeId t) const { return !program_.is_copy(t); }
     bool is_region_param(LocalIdx i) const {
         const TypeId t = f_.locals[i].type;
         return f_.locals[i].is_param && types_.kind(t) == TypeKind::Inout && types_.arg(t) == type::Region;
@@ -182,7 +181,7 @@ private:
 
     void stop() { now_.reached = false; }
 
-    // def setVar (S : St) (x : Nat) (r : Sym) : St :=
+    // def setVar (S : St) (x : Nat) (r : List Sym) : St :=
     //   let K := kill S x; ⟨(x, r) :: K.s, K.w⟩
     void set(LocalIdx l, Value v, Span at) {
         if (!now_.reached) return;
@@ -398,11 +397,11 @@ private:
     }
 
     //   | d, S, .region a => match check R P nreg (d+1) S a with
-    //     | some A => some (norm (A.s.filter fun e => outlives e.2 (.loc d) && decide (e.2 ≠ .loc d)) A.w)
+    //     | some A => some (norm (A.s.filter fun e => e.2.all fun s => outlives s (.loc d) && decide (s ≠ .loc d)) A.w)
     //   | d, S, .reset k =>
     //     if k < d then
     //       if R.deepReset then
-    //         some (norm (S.s.filter fun e => outlives e.2 (.loc k) && decide (e.2 ≠ .loc k)) S.w)
+    //         some (norm (S.s.filter fun e => e.2.all fun s => outlives s (.loc k) && decide (s ≠ .loc k)) S.w)
     void end_region(LocalIdx region, Span at, bool reset) {
         const Sym k{Sym::Kind::Loc, levels_[region]};
         const auto stays = [&](Sym s) { return outlives(s, k) && s != k; };
@@ -583,6 +582,9 @@ private:
     static bool looks_at(const Owns& all, const Own& what) {
         return std::any_of(all.begin(), all.end(), [&](const Own& o) { return o.overlaps(what); });
     }
+    //   | _, S, .both x y z => match look S.s y, look S.s z with
+    //     | some a, some b => if y ≠ z then some (setVar (kill (kill S y) z) x (join a b)) else none
+    //     | _, _ => none
     static Value together(const std::vector<Value>& all) {
         Value out;
         for (const Value& v : all) {
@@ -703,7 +705,7 @@ private:
 
     //   | _, S, .append x y => match look S.s x, look S.s y with
     //     | some a, some b =>
-    //       if x ≠ y ∧ outlives b a = true then
+    //       if x ≠ y ∧ outlivesAll b a = true then
     //         some (setVar (kill S y) x a)
     //       else none
     void store(const Value& v, ExprIdx what, const Owns& to, Span to_span) {
@@ -719,8 +721,8 @@ private:
 
     // ---- Calls ----
 
-    // def sameDest (R : Rules) : List Sym → Option (Option Sym)
-    // def flowOk (R : Rules) (bs : List Sym) : Option Sym → Bool
+    // def sameDest (R : Rules) : List (List Sym) → Option (Option (List Sym))
+    // def flowOk (R : Rules) (bs : List (List Sym)) : Option (List Sym) → Bool
     //   | d, S, .call f bys ins vws regs res => ...
     //           if (... && distinct (bys ++ ins) && os.all (ownerFree (bys ++ ins))
     //               && flowOk R bs dst && regs.all (usable nreg d)) = true then
@@ -751,11 +753,14 @@ private:
             }
         change_all(args, all, e.span);
 
-        // def mapRet (d : Option Sym) (bs regs : List Sym) : Sym → Option Sym
-        //   | .heap => some .heap
+        // def mapRet (d : Option (List Sym)) (bs : List (List Sym)) (regs : List Sym) : Sym → Option (List Sym)
+        //   | .heap => some [.heap]
         //   | .dest => d
         //   | .arg i => bs[i]?
-        //   | .reg i => regs[i]?
+        //   | .reg i => (regs[i]?).map fun r => [r]
+        // def mapRets (d : Option (List Sym)) (bs : List (List Sym)) (regs : List Sym) : List Sym → Option (List Sym)
+        //   | s :: ss => match mapRet d bs regs s, mapRets d bs regs ss with
+        //     | some a, some b => some (join a b)
         Value v;
         for (const std::uint32_t p : from_of(callee)) {
             if (is_region_ref(f_.exprs[args[p]].type)) {
@@ -774,10 +779,22 @@ private:
         return v;
     }
 
-    // The parameters that a result may come from. A result that looks at something comes from the only parameter that
-    // does so too, when there is just one.
+    // The parameters that a result may come from. Without `from` there can be only one possible answer:
+    // - A result that looks at something comes from the only parameter that does so too.
+    // - A result that owns memory comes from the only parameter that can give it some, when that one is passed by value.
+    // This only fills in the signature. The model always has the parameter written down.
     std::vector<std::uint32_t> from_of(const FnDecl& f) const {
-        if (!f.from.empty() || !(program_.borrows(f.result) || (f.error != type::None && program_.borrows(f.error)))) return f.from;
+        if (!f.from.empty()) return f.from;
+        const bool has_error = f.error != type::None;
+        if (!program_.borrows(f.result) && !(has_error && program_.borrows(f.error))) {
+            if (!owns_memory(f.result) && !(has_error && owns_memory(f.error))) return {};
+            std::vector<std::uint32_t> gives;
+            for (std::uint32_t i = 0; i < f.params.size(); ++i) {
+                const TypeId t = f.params[i].type;
+                if (is_region_ref(t) || owns_memory(is_inout(t) ? types_.arg(t) : t)) gives.push_back(i);
+            }
+            return gives.size() == 1 && types_.kind(f.params[gives[0]].type) != TypeKind::Inout ? gives : std::vector<std::uint32_t>{};
+        }
         std::vector<std::uint32_t> looks;
         for (std::uint32_t i = 0; i < f.params.size(); ++i)
             if (program_.borrows(f.params[i].type) && !is_region_ref(f.params[i].type)) looks.push_back(i);
@@ -812,12 +829,12 @@ private:
         const Value self = all.empty() ? Value{} : all[0];
         Value v;
         switch (b) {
-        //   | d, S, .new x r => if usable nreg d r then some (setVar S x r) else none
+        //   | d, S, .new x r => if usable nreg d r then some (setVar S x [r]) else none
         //   | d, S, .copy x y r => match look S.s y with
-        //     | some _ => if usable nreg d r then some (setVar S x r) else none
+        //     | some _ => if usable nreg d r then some (setVar S x [r]) else none
         //     | none => none
         //   | d, S, .copyV x v r => match look S.w v with
-        //     | some _ => if usable nreg d r then some (setVar S x r) else none
+        //     | some _ => if usable nreg d r then some (setVar S x [r]) else none
         //     | none => none
         // `usable` is a matter of names here: `using` can only name a region that is open or a parameter.
         case Builtin::New: case Builtin::WithCapacity: case Builtin::Copy:
@@ -855,9 +872,9 @@ private:
     // ---- The end of the function ----
 
     // def retOk (fn : Fn) (S : St) : Ret → Bool
-    //   | .own x src => match look S.s x with
-    //     | some a => outlives a src && decide (x < fn.nby ∨ fn.nby + fn.nin ≤ x) &&
-    //         (match src with | .loc _ => false | _ => true)
+    //   | .own x srcs => match look S.s x with
+    //     | some a => outlivesAll a srcs && decide (x < fn.nby ∨ fn.nby + fn.nin ≤ x) &&
+    //         srcs.all fun s => match s with | .loc _ => false | _ => true
     //     | none => false
     //   | .view v j => match look S.w v with
     //     | some o => decide (o = .par j)
@@ -901,7 +918,7 @@ private:
     // def checkFn (R : Rules) (P : List Fn) (fn : Fn) : Bool :=
     //   match check R P fn.nreg 0 (startSt fn) fn.body with
     //   | some S => ((List.range fn.nin).all fun i => match look S.s (fn.nby + i) with
-    //       | some a => outlives a .dest
+    //       | some a => outlivesAll a [.dest]
     //       | none => false) && retOk fn S fn.ret
     void leave_function(Span at) {
         for (LocalIdx i = 0; i < decl_.params.size(); ++i) {
