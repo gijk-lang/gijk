@@ -367,6 +367,18 @@ The tests found an older mistake: a list of a simple enum, such as `[Color.Red]`
 | E0302 has a second message for an `inout` value that is replaced on one path only. | The old message named the wrong cause. The rule did not change. |
 | That program is in `tests/too_strict/`. | It is safe, and gijk rejects it because the rule looks at both paths together. |
 
+## Step 4.8: The flagship replacement
+
+| Decision | Reason |
+| --- | --- |
+| The C program is darkhttpd, at one fixed commit. Rahmatulloh chose it on 25 December 2026. | It is small, has tests of its own and a free license, and reads what strangers send. |
+| Its code is not copied into this repository. A script gets it and puts the Gijk part in. | Everybody can see what is original and what changed. |
+| The Gijk functions give the places of the parts, and C copies them. | No memory passes from one language to the other, so nobody can free it twice. |
+| A zero byte ends a header, as in the original. | The two should be the same for every request, also for broken ones. The fuzzer checks that. |
+| 24 hours of fuzzing are 5 machines of GitHub with 5 hours each, or one day on a computer at home. | GitHub stops a job after 6 hours. The report says which one it was. |
+| The beginner test records minutes, error numbers and own notes, in a file that the person reads and sends. | The plan asks for a script that records nothing personal. |
+| Gijk explains five more habits from Python: `f"..."`, `{}`, `str(x)`, `input()` and `split()[0]`. | Preparing the beginner test showed messages that did not help there. The grammar did not change. |
+
 ## Later
 
 - For editors: names that complete while you type, and all uses of a name.
@@ -388,6 +400,8 @@ The tests found an older mistake: a list of a simple enum, such as `[Color.Red]`
   C on speed, size, and how easily users can install it. TLS reads what strangers send, so a memory mistake there is dangerous.
   Rahmatulloh agreed on 25 December 2026 to note it.
 - Colours in terminal output.
+- From the case study of step 4.8: `text.bytes()`, which gives a `view [u8]` of a text, and constants that are lists. The first is a
+  library function. Both need Rahmatulloh's decision on when they come.
 - Warn about invisible characters that reorder text in comments and strings.
 - After 1.0: a Gijk library for building web pages, with no new grammar. Look at it again if browsers give WebAssembly direct
   access to the page. Until then the page stays in HTML and JavaScript, and Gijk does the heavy work through WebAssembly,

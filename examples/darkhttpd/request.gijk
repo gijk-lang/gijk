@@ -1,0 +1,311 @@
+// The request parser of darkhttpd in Gijk. It gives C the places of the parts, and makes no memory of its own.
+
+// A piece of the request.
+pub struct Part:
+    found: bool
+    start: usize
+    len: usize
+
+pub struct Request:
+    // false: the server answers with "Bad Request"
+    ok: bool
+    // the client asked for HTTP/1.1, or for a line without a version (false)
+    version_11: bool
+    connection: Connection
+    method: Part
+    url: Part
+    referer: Part
+    user_agent: Part
+    authorization: Part
+    forwarded_for: Part
+    range_begin_given: bool
+    range_end_given: bool
+    range_begin: i64
+    range_end: i64
+
+// What the client wants to happen after the answer.
+pub enum Connection:
+    NotSaid
+    Close
+    KeepAlive
+
+let NEWLINE: u8 = 10
+let RETURN: u8 = 13
+let SPACE: u8 = 32
+let PERCENT: u8 = 37
+let COMMA: u8 = 44
+let HYPHEN: u8 = 45
+let DOT: u8 = 46
+let SLASH: u8 = 47
+
+fn nothing() -> Part:
+    return Part.{ found: false, start: 0, len: 0 }
+
+// The words that the parser looks for, in small letters. They are numbers, because this version of Gijk cannot read a text
+// byte by byte, and constants cannot be lists.
+fn connection() -> [u8; 12]:  // "connection: "
+    return [99, 111, 110, 110, 101, 99, 116, 105, 111, 110, 58, 32]
+
+fn referer() -> [u8; 9]:  // "referer: "
+    return [114, 101, 102, 101, 114, 101, 114, 58, 32]
+
+fn user_agent() -> [u8; 12]:  // "user-agent: "
+    return [117, 115, 101, 114, 45, 97, 103, 101, 110, 116, 58, 32]
+
+fn authorization() -> [u8; 15]:  // "authorization: "
+    return [97, 117, 116, 104, 111, 114, 105, 122, 97, 116, 105, 111, 110, 58, 32]
+
+fn forwarded() -> [u8; 17]:  // "x-forwarded-for: "
+    return [120, 45, 102, 111, 114, 119, 97, 114, 100, 101, 100, 45, 102, 111, 114, 58, 32]
+
+fn range() -> [u8; 13]:  // "range: bytes="
+    return [114, 97, 110, 103, 101, 58, 32, 98, 121, 116, 101, 115, 61]
+
+fn close() -> [u8; 5]:  // "close"
+    return [99, 108, 111, 115, 101]
+
+fn keep_alive() -> [u8; 10]:  // "keep-alive"
+    return [107, 101, 101, 112, 45, 97, 108, 105, 118, 101]
+
+fn http_11() -> [u8; 8]:  // "http/1.1"
+    return [104, 116, 116, 112, 47, 49, 46, 49]
+
+fn http_10() -> [u8; 8]:  // "http/1.0"
+    return [104, 116, 116, 112, 47, 49, 46, 48]
+
+fn http() -> [u8; 7]:  // "http://"
+    return [104, 116, 116, 112, 58, 47, 47]
+
+fn https() -> [u8; 8]:  // "https://"
+    return [104, 116, 116, 112, 115, 58, 47, 47]
+
+fn small(c: u8) -> u8:
+    if c >= 65 and c <= 90:
+        return c + 32
+    return c
+
+fn is_digit(c: u8) -> bool:
+    return c >= 48 and c <= 57
+
+// Does `word`, in small letters, stand at `at`?
+fn stands_at(bytes: view [u8], at: usize, word: view [u8]) -> bool:
+    if at > bytes.len or word.len > bytes.len - at:
+        return false
+    for i in 0..word.len:
+        if small(bytes[at + i]) != word[i]:
+            return false
+    return true
+
+fn is_word(bytes: view [u8], part: Part, word: view [u8]) -> bool:
+    return part.len == word.len and stands_at(bytes, part.start, word)
+
+// The place of the first byte from `at` on that is not a space.
+fn after_spaces(bytes: view [u8], at: usize) -> usize:
+    var i = at
+    while i < bytes.len and bytes[i] == SPACE:
+        i += 1
+    return i
+
+fn end_of_line(bytes: view [u8], at: usize) -> usize:
+    var i = at
+    while i < bytes.len and bytes[i] != RETURN and bytes[i] != NEWLINE:
+        i += 1
+    return i
+
+// Text ends at its first zero byte in C, so the original sees nothing after one. Neither does this parser.
+fn until_zero(bytes: view [u8], start: usize, end: usize) -> Part:
+    for i in start..end:
+        if bytes[i] == 0:
+            return Part.{ found: true, start: start, len: i - start }
+    return Part.{ found: true, start: start, len: end - start }
+
+fn end_of_word(bytes: view [u8], at: usize) -> usize:
+    var i = at
+    while i < bytes.len and bytes[i] != SPACE and bytes[i] != RETURN and bytes[i] != NEWLINE:
+        i += 1
+    return i
+
+// The rest of the first line that starts with `name`. Like the original, it looks no further than a zero byte.
+fn field(bytes: view [u8], name: view [u8]) -> Part:
+    for i in 0..bytes.len:
+        if bytes[i] == 0:
+            break
+        if bytes[i] == NEWLINE and stands_at(bytes, i + 1, name):
+            let start = i + 1 + name.len
+            return until_zero(bytes, start, end_of_line(bytes, start))
+    return nothing()
+
+// Finds a header. `name` has small letters and ends with ": ".
+@export_c
+pub fn request_field(bytes: view [u8], name: view [u8]) -> Part:
+    return field(bytes, name)
+
+// The number at the start. One that is too large becomes the largest there is.
+fn number(digits: view [u8]) -> i64:
+    let largest = 9223372036854775807
+    var n = 0
+    for c in digits:
+        let digit = i64(c) - 48
+        if n > (largest - digit) / 10:
+            return largest
+        n = n * 10 + digit
+    return n
+
+fn digits_from(bytes: view [u8], at: usize) -> usize:
+    var i = at
+    while i < bytes.len and is_digit(bytes[i]):
+        i += 1
+    return i
+
+// Only the first range of a list counts.
+fn read_range(r: inout Request, range: view [u8]):
+    let hyphen = digits_from(range, 0)
+    if hyphen == range.len or range[hyphen] != HYPHEN:
+        return
+    if hyphen > 0:
+        r.range_begin_given = true
+        r.range_begin = number(range[..hyphen])
+    let end = digits_from(range, hyphen + 1)
+    if end != range.len and range[end] != COMMA:
+        return
+    if end > hyphen + 1:
+        r.range_end_given = true
+        r.range_end = number(range[hyphen + 1..end])
+
+// Reads a request such as "GET /index.html HTTP/1.1" and its headers.
+@export_c
+pub fn parse_request_bytes(bytes: view [u8]) -> Request:
+    var r = Request.{
+        ok: false, version_11: false, connection: Connection.NotSaid,
+        method: nothing(), url: nothing(), referer: nothing(), user_agent: nothing(), authorization: nothing(), forwarded_for: nothing(),
+        range_begin_given: false, range_end_given: false, range_begin: 0, range_end: 0,
+    }
+    var at: usize = 0
+    while at < bytes.len and bytes[at] != SPACE:
+        at += 1
+    r.method = Part.{ found: true, start: 0, len: at }
+
+    let url = after_spaces(bytes, at)
+    if url == bytes.len:
+        return r
+    at = end_of_word(bytes, url + 1)
+    if bytes[url + 1..at].contains(0):
+        return r
+    r.url = Part.{ found: true, start: url, len: at - url }
+
+    if at < bytes.len and bytes[at] == SPACE:
+        let start = after_spaces(bytes, at)
+        if start == bytes.len:
+            return r
+        let end = end_of_word(bytes, start + 1)
+        if end == bytes.len or bytes[end] == SPACE:
+            return r  // more words after the version
+        let version = until_zero(bytes, start, end)
+        r.version_11 = is_word(bytes, version, http_11())
+        if not r.version_11 and not is_word(bytes, version, http_10()):
+            return r
+
+    let connection = field(bytes, connection())
+    if is_word(bytes, connection, close()):
+        r.connection = Connection.Close
+    else if is_word(bytes, connection, keep_alive()):
+        r.connection = Connection.KeepAlive
+    r.referer = field(bytes, referer())
+    r.user_agent = field(bytes, user_agent())
+    r.authorization = field(bytes, authorization())
+    r.forwarded_for = field(bytes, forwarded())
+    let range = field(bytes, range())
+    if range.found:
+        read_range(inout r, bytes[range.start..range.start + range.len])
+    r.ok = true
+    return r
+
+fn hex_digit(c: u8) -> ?u8:
+    if is_digit(c):
+        return c - 48
+    let s = small(c)
+    if s >= 97 and s <= 102:
+        return s - 87
+    return none
+
+// Turns every %41 into one byte, in the same memory, and gives the new length. A zero byte ends the address.
+@export_c
+pub fn decode_url(url: inout [u8]) -> usize:
+    var to: usize = 0
+    var i: usize = 0
+    while i < url.len:
+        var c = url[i]
+        i += 1
+        if c == PERCENT and i + 1 < url.len:
+            let high = hex_digit(url[i])
+            let low = hex_digit(url[i + 1])
+            if high != none and low != none:
+                c = high * 16 + low
+                i += 2
+        if c == 0:
+            break
+        url[to] = c
+        to += 1
+    return to
+
+// Takes "http://host:80" away from the start, and gives the new length.
+@export_c
+pub fn without_host(url: inout [u8]) -> usize:
+    var start: usize = 0
+    if starts_with(url, http()):
+        start = http().len
+    else if starts_with(url, https()):
+        start = https().len
+    else:
+        return url.len
+    while start < url.len and url[start] != SLASH:
+        start += 1
+    for i in start..url.len:
+        url[i - start] = url[i]
+    return url.len - start
+
+fn starts_with(bytes: view [u8], word: view [u8]) -> bool:
+    if bytes.len < word.len:
+        return false
+    for i in 0..word.len:
+        if bytes[i] != word[i]:
+            return false
+    return true
+
+// Is this the end of a folder name?
+fn ends(url: view [u8], at: usize) -> bool:
+    return at >= url.len or url[at] == SLASH
+
+// Works out "//", "/./" and "/../", and gives the new length. `none` when the address leaves the folder of the server.
+@export_c
+pub fn safe_url(url: inout [u8]) -> ?usize:
+    if url.len == 0 or url[0] != SLASH:
+        return none
+    var to: usize = 0
+    var i: usize = 0
+    while i < url.len:
+        if url[i] != SLASH:
+            url[to] = url[i]
+            to += 1
+            i += 1
+            continue
+        i += 1
+        if i < url.len and url[i] == SLASH:
+            continue
+        if i < url.len and url[i] == DOT:
+            if ends(url, i + 1):
+                i += 1
+                continue
+            if url[i + 1] == DOT and ends(url, i + 2):
+                i += 2
+                if to == 0:
+                    return none
+                to -= 1
+                while to > 0 and url[to] != SLASH:
+                    to -= 1
+                continue
+        url[to] = SLASH
+        to += 1
+    if to == 0:
+        return 1  // the "/" at the start is still there
+    return to

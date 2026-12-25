@@ -604,7 +604,7 @@ private:
         case '[': return open(Tok::LeftBracket, 1);
         case '{':
             // In a file of ":" blocks, only the braces of closures and catch are allowed outside brackets.
-            if (open_.empty() && last() != Tok::KwCatch && last() != Tok::Pipe) note_style(at_, false);
+            if (open_.empty() && last() != Tok::KwCatch && last() != Tok::Pipe && last() != Tok::Equal) note_style(at_, false);
             return open(Tok::BlockStart, 1);
         case ')': case ']': case '}': return close(c);
         case '@': return symbol(Tok::At, 1);

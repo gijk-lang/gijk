@@ -2,7 +2,8 @@
 
 What works now. Updated after every step of the Gijk Master Plan v9.1.
 
-**Current step:** Phase 4. Steps 4.1 to 4.7 are done. Gates 1, 2 and 3 passed on 25 December 2026. For Gate 3, the test programs
+**Current step:** Phase 4. Steps 4.1 to 4.7 are done. Step 4.8 still needs its 24 hours of fuzzing and 5 people for the
+beginner test. Gates 1, 2 and 3 passed on 25 December 2026. For Gate 3, the test programs
 ran with the memory sanitizer on Linux, macOS and Windows. The 100,000 generated programs ran on one Linux machine, because CI has no
 Lean; CI repeats the comparison with 150 of them on every system.
 
@@ -88,6 +89,9 @@ Lean; CI repeats the comparison with 150 of them on every system.
 - `packaging/`: install scripts for Linux, macOS and Windows, and a Homebrew formula. `.github/workflows/release.yml` builds and
   tries the files of a release. **There is no release yet**, so the scripts have nothing to download.
 - `docs/first-hour.md`: the first page for new users. The tests run its programs and compare what it shows.
+- `examples/darkhttpd/`: the request parser of the web server darkhttpd in Gijk. The server passes its own tests with it, and
+  1,000,000 random requests were read the same by both. `docs/case-study-1.md` has speed, size and lines of code, also where C wins.
+- `beginner-test/`: a task for people who know Python, and a script that checks it. `docs/beginner-test.md` is for the results.
 - `bench/parse.cpp`: measures lexing plus parsing of 100,000 generated lines on one core. Release builds took 30 to 52 ms
   (medians) on a shared cloud machine, an Intel Xeon at 2.3 GHz, with gcc 13 and clang 18 on 25 December 2026. The gate of
   Phase 1 is 100 ms, the later goal is 20 ms.
@@ -95,6 +99,8 @@ Lean; CI repeats the comparison with 150 of them on every system.
 
 ## Does not work yet
 
+- A text cannot be read byte by byte, and constants cannot be lists.
+- Nobody has taken the beginner test yet.
 - The comparison with the Lean model covers lists, views, regions and calls. Fields, maps, texts, `break`, early `return` and
   errors are not in the model. Random programs test them, but nothing about them is proved before step 8.3.
 - `Pool`, tuples, slices and generic functions are not in the random programs yet. They are tested by hand.
@@ -117,7 +123,7 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-Expected last lines: `100% tests passed`, with 37 tests when clang and gcc are installed.
+Expected last lines: `100% tests passed`, with 39 tests when clang and gcc are installed.
 
 With `sudo apt install zlib1g-dev libsqlite3-dev`, the tests of `@c_import` also use these two C libraries.
 

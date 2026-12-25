@@ -1108,7 +1108,14 @@ private:
         const std::size_t mark = scratch_.size();
         if (panic_) return error_node();
         switch (cur().kind) {
-        case Tok::Ident: return name();
+        case Tok::Ident:
+            // f"..." of Python
+            if ((ahead(1).kind == Tok::String || ahead(1).kind == Tok::StringHead) && ahead(1).start == cur().end && text_of(cur()) == "f") {
+                if (Diagnostic* d = mistake(msg("E0101", "f"), span_of(cur()))) d->fix(span_of(cur()), "");
+                ++at_;
+                return primary();
+            }
+            return name();
         case Tok::Number: return leaf(NodeKind::Number);
         case Tok::RawString: return leaf(NodeKind::RawText);
         case Tok::KwTrue: case Tok::KwFalse: case Tok::KwNone:
@@ -1145,6 +1152,10 @@ private:
             const NodeIdx body = at(Tok::BlockStart) || panic_ ? block() : expression();
             return node(NodeKind::Closure, start, {params, body});
         }
+        case Tok::BlockStart:
+            if (text_of(cur()) != "{") break;
+            fail(msg("E0101", "map"), span_of(cur()));
+            return error_node();
         default: break;
         }
         expected("a value");

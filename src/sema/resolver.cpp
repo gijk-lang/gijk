@@ -53,7 +53,8 @@ constexpr Foreign kForeign[] = {{"True", "true"}, {"False", "false"}, {"None", "
                                 {"int", "i64"}, {"float", "f64"}, {"double", "f64"}, {"string", "String"}, {"char", "str"},
                                 {"list", "List"}, {"dict", "Map"}, {"Dict", "Map"}, {"boolean", "bool"},
                                 {"len", "xs.len"}, {"range", "0..n"}, {"println", "print"}, {"this", "self"},
-                                {"Option", "?T"}, {"Vec", "List"}, {"HashMap", "Map"}, {"uint", "u64"}, {"byte", "u8"}};
+                                {"Option", "?T"}, {"Vec", "List"}, {"HashMap", "Map"}, {"uint", "u64"}, {"byte", "u8"},
+                                {"input", "io.ask"}, {"open", "fs.read_text"}, {"sorted", "xs.sort()"}};
 
 template <std::size_t N> bool one_of(std::string_view word, const std::string_view (&list)[N]) {
     return std::find(std::begin(list), std::end(list), word) != std::end(list);

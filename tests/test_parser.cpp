@@ -139,6 +139,8 @@ void recovery() {
     CHECK_SAME(errors("while i<n-1:\n        x"), "E0107");
     CHECK_SAME(errors("a = 1;\n    b = 2;"), "E0110 E0110");
     CHECK_SAME(errors("return return"), "E0101");
+    // Habits from Python: one error each, and the lines after them are still checked.
+    CHECK_SAME(errors("print(f\"{a}\")\nlet b = {}\nlet c = {\"a\": 1}\nlet d = $"), "E0021 E0101 E0101 E0101"); // the lexer comes first
     CHECK_SAME(parsed("fn f()\n{\n    a b\n}\n").errors, "E0126 E0109");
     CHECK_SAME(parsed("fn f() {").errors, "E0013");
     CHECK_SAME(parsed("fn f():\n").errors, "E0005");

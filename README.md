@@ -59,8 +59,7 @@ no sale: OrderError.Missing(name: "cup")
 
 The core of the memory rules has a [machine-checked proof](proofs/). The compiler itself is tested against it, not proved.
 
-**This is an early version.** Gijk cannot read input or command line arguments yet, and the library is small. Please don't use
-it for anything important. [STATUS.md](STATUS.md) lists what works and what does not.
+**This is an early version**, and the library is small. Please don't use it for anything important. [STATUS.md](STATUS.md) lists what works and what does not.
 
 ## Install
 
@@ -77,7 +76,8 @@ cmake --build build
 cmake --install build --prefix ~/.local
 ```
 
-The last line puts `gijk` and `gijk-lsp` into `~/.local/bin`.
+The last line puts `gijk` and `gijk-lsp` into `~/.local/bin`. When `gijk --version` is not found after that, open a new terminal, or type
+`export PATH="$HOME/.local/bin:$PATH"`.
 
 ## Go on
 
@@ -85,6 +85,7 @@ The last line puts `gijk` and `gijk-lsp` into `~/.local/bin`.
 - [Test your own code](docs/testing.md)
 - [Gijk in VS Code and other editors](docs/editors.md)
 - [Use a C library from Gijk](docs/c-import.md), and [use Gijk from C and C++](docs/c-library.md)
+- [A C program with a parser in Gijk](docs/case-study-1.md), with all measurements
 - [SPEC.md](SPEC.md), the whole language, and [DECISIONS.md](DECISIONS.md), the reasons behind it
 - [CONTRIBUTING.md](CONTRIBUTING.md)
 
