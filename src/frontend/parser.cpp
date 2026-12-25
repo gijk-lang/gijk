@@ -196,7 +196,7 @@ private:
         ++height;
         if (height > kMaxDepth) { // a long chain such as a + b + c + ... grows without recursion
             too_deep();
-            kind = NodeKind::Error;
+            if (kind != NodeKind::File) kind = NodeKind::Error; // the root is always a File
             children = {};
             data = 0;
             flags = 0;
