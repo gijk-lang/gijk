@@ -47,6 +47,7 @@ What works now. Updated after every step of the Gijk Master Plan v9.1.
   `for` over it, can read memory that is gone. `gijk run --sanitize` finds many of these cases while the program runs.
 - A function that calls itself without end ends the program without a message from Gijk.
 - Programs cannot read arguments or the keyboard yet.
+- On Windows, `fs.read_text` finds only files whose path has plain English letters.
 - `gijk fmt` does not split long lines.
 - These parts of the language give E0205, "does not work in this version yet": closures, `parallel`, `comptime`, `contract`,
   `extern`, `any`, functions as types, every attribute, `Set`, `vec`, and the list functions that need closures.
