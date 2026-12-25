@@ -119,8 +119,12 @@ private:
         while (next_comment_ < comments.size() && comments[next_comment_].start < span.start) ++next_comment_;
 
         std::string params;
-        for (std::size_t i = 0; i < decl_->params.size(); ++i)
-            params += (i == 0 ? "" : ", ") + declare(type(fill(decl_->params[i].type)), locals_[i]);
+        for (std::size_t i = 0; i < decl_->params.size(); ++i) {
+            const TypeId t = fill(decl_->params[i].type);
+            // Rule 3: nothing else in the call can reach what an `inout` parameter points at. Only a region may be lent twice.
+            const bool alone = types_.kind(t) == TypeKind::Inout && is_pointer(t) && types_.arg(t) != type::Region;
+            params += (i == 0 ? "" : ", ") + declare(type(t), (alone ? "restrict " : "") + locals_[i]);
+        }
         const TypeId result = result_of(*decl_);
         const std::string signature = "static " + declare(type(result), it.name) + '(' + (params.empty() ? "void" : params) + ')';
         prototypes_ += signature + ";\n";

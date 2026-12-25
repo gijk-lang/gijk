@@ -1027,10 +1027,12 @@ private:
         args.push_back((fixed ? text_of(f_.exprs[v.made].span) : "...") + where);
         Diagnostic& d = copy ? report(msg("E0302", "copy"), at, args) : report(msg("E0302"), at, args);
         if (has_name(to)) d.note(0, region_span(to));
-        else if (container_made.end != 0) d.note(2, container_made);
+        else if (container_made.end != 0 && to.kind == Sym::Kind::Heap) d.note(2, container_made);
         d.note(1, region_span(bad));
-        if (fixed) d.fix(fixed->first, fixed->second);
-        else if (copy) copy_of(d, at);
+        if (fixed) {
+            d.fix(fixed->first, fixed->second);
+            if (to.kind == Sym::Kind::Loc && to.index > 0) d.has_other_choices(); // the regions around it live long enough too
+        } else if (copy) copy_of(d, at);
     }
 
     void report_two(ExprIdx a, const Regions& ra, ExprIdx b, const Regions& rb) {

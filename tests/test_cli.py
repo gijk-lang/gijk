@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Runs the gijk command on real files. Usage: test_cli.py path/to/gijk"""
-import pathlib, shutil, subprocess, sys, tempfile
+import json, pathlib, shutil, subprocess, sys, tempfile
 
 GIJK = pathlib.Path(sys.argv[1]).resolve()
 failures = 0
@@ -60,6 +60,11 @@ def main():
         check("the program runs alone", (made.returncode, made.stdout), (1, "made\n"))
         check("--emit-c", run(folder, "build", "--emit-c", "good.gijk"), (0, "", ""))
         check("the C files", ((folder / "good.c").exists(), (folder / "gijk_rt.h").exists()), (True, True))
+        (folder / "alone.gijk").write_text("fn f(xs: inout List<String>, r: inout Region):\n    xs.append(\"a\")\n    let s = \"a{1}\" using r\n    print(s)\n\npub fn main():\n"
+                                           "    region r:\n        var xs = List<String>.new() using r\n        f(inout xs, inout r)\n")
+        check("a program with a lent region", run(folder, "build", "--emit-c", "alone.gijk"), (0, "", ""))
+        c = (folder / "alone.c").read_text()
+        check("only xs is restrict", ("*restrict xs" in c, "GijkRegion *r" in c, "GijkRegion *restrict" in c), (True, True, False))
         (folder / "deep.gijk").write_text("fn f(n: i64) -> i64:\n    return 1 + f(n + 1)\n\npub fn main():\n    print(\"{f(0)}\")\n")
         code, out, err = run(folder, "run", "deep.gijk")
         check("a full stack", (code, out, err.splitlines()[:1]),
@@ -72,6 +77,30 @@ def main():
         check("-o without a name", (code, out, err.splitlines()[0]), (2, "", "error[E0910]: `-o` needs a name after it"))
         code, out, err = run(folder, "run", "a.gijk")
         check("run shows mistakes", (code, out, "a.gijk:1:" in err), (1, "", True))
+
+        # gijk check --json and gijk fix
+        moved = "fn eat(s: String):\n    print(s)\n\npub fn main():\n    let s = \"a{1}\"\n    eat(s)\n    print(s)\n"
+        wrong = folder / "wrong.gijk"
+        wrong.write_text(moved, newline="\n")
+        code, out, err = run(folder, "check", "--json", "wrong.gijk")
+        shown = json.loads(out)
+        first = shown["diagnostics"][0]
+        check("--json", (code, err, shown["errors"], first["code"], first["span"]["file"], first["span"]["start"]["line"]),
+              (1, "", 1, "E0310", "wrong.gijk", 7))
+        check("--json has the fix", [f["replacement"] for f in first["fixes"]], [".copy()"])
+        check("--json has a help line", first["help"] != "", True)
+        check("--json without mistakes", run(folder, "check", "--json", "good.gijk"), (0, '{"diagnostics":[],"errors":0,"warnings":0}\n', ""))
+        code, out, err = run(folder, "check", "--json", "nope.gijk")
+        check("--json for a missing file", (code, json.loads(out)["diagnostics"][0]["code"], err), (1, "E0904", ""))
+        check("fix", run(folder, "fix", "wrong.gijk"), (0, "wrong.gijk:6\n-     eat(s)\n+     eat(s.copy())\n", ""))
+        check("the fixed file", wrong.read_text(), moved.replace("eat(s)\n    print", "eat(s.copy())\n    print"))
+        check("it runs", run(folder, "run", "wrong.gijk"), (0, "a1\na1\n", ""))
+        check("nothing to fix", run(folder, "fix", "wrong.gijk"), (0, "wrong.gijk has nothing to fix\n", ""))
+        wrong.write_text(moved + "    print(nope)\n", newline="\n")
+        code, out, err = run(folder, "fix", "wrong.gijk")
+        check("a mistake that needs a person", (code, out, "error[E0201]" in err, "error[E0912]" in err), (1, "", True, True))
+        check("it changed nothing", wrong.read_text(), moved + "    print(nope)\n")
+        check("fix without a file", run(folder, "fix")[0], 2)
 
         check("help", run(folder, "--help")[0::2], (0, ""))
         check("no command", run(folder)[0::2], (2, ""))

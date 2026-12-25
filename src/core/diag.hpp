@@ -38,12 +38,15 @@ public:
     // Both return the diagnostic, so calls can be chained.
     Diagnostic& note(std::size_t index, Span at);
     Diagnostic& fix(Span at, std::string replacement);
+    // The fix works, but so would others: `gijk fix` leaves the choice to the programmer.
+    Diagnostic& has_other_choices() { other_choices_ = true; return *this; }
 
     const CodeInfo& info() const { return *info_; }
     Span span() const { return at_; }
     std::span<const std::string> args() const { return args_; }
     std::span<const Note> notes() const { return notes_; }
     std::span<const FixIt> fixes() const { return fixes_; }
+    bool other_choices() const { return other_choices_; }
 
 private:
     const CodeInfo* info_;
@@ -51,6 +54,7 @@ private:
     std::vector<std::string> args_;
     std::vector<Note> notes_;
     std::vector<FixIt> fixes_;
+    bool other_choices_ = false;
 };
 
 class DiagnosticEngine {
