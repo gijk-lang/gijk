@@ -24,15 +24,17 @@ inline constexpr std::uint32_t kNoIndex = 0xFFFFFFFF;
 enum class Builtin : std::uint8_t {
     Print, Format, Convert,
     New, WithCapacity, Len, Clear, Copy,
-    ListAppend, ListTryAppend, ListPop, ListGet, ListSwap,
+    ListAppend, ListTryAppend, ListPop, ListGet, ListSwap, ListSort, ListReverse, ListFind, ListContains, ListJoin,
     MapInsert, MapTryInsert, MapGet, MapGetMut, MapAdd, MapRemove, MapContains,
+    SetInsert, SetRemove, SetUnion, SetCommon, SetWithout, // a set is a map without values
     TextLines, TextSplit, TextTrim, TextContains, TextAsStr, TextPush, TextTryPush,
     PoolInsert, PoolGet, PoolGetMut, PoolRemove,
     RegionReset,
-    TextParse, FloatFixed,
+    TextFind, TextStartsWith, TextEndsWith, TextReplace, TextUpper, TextLower, TextParse, FloatFixed,
     RawOf, RawNull, RawIsNull, RawBytes, CText, // rawptr and c_str
     // Only for the standard library. kStdFunctions has them in the same order.
     ReadFile, ReadLine, ShowQuestion, ArgumentCount, Argument, UnixTime, Seconds, Sleep, RandomStart, RandomBetween, RandomFloat,
+    WriteFile, PathExists, RemovePath, MakeFolder, ListFolder, NameFits,
 };
 
 // A function of the runtime that the Gijk code of the standard library calls by its name.
@@ -54,12 +56,18 @@ inline constexpr StdFunction kStdFunctions[] = {
     {"random_start", "gijk_random_start", type::I64},
     {"random_between", "gijk_random_between", type::I64, {type::I64, type::I64, type::I64}, 0},
     {"random_float", "gijk_random_float", type::F64, {type::I64}, 0},
+    {"write_file", "gijk_write_file", type::I64, {type::Str, type::Str, type::Bool}},
+    {"path_exists", "gijk_path_exists", type::Bool, {type::Str}},
+    {"remove_path", "gijk_remove_path", type::I64, {type::Str}},
+    {"make_folder", "gijk_make_folder", type::I64, {type::Str}},
+    {"list_folder_into", "gijk_list_folder", type::I64, {type::Str, type::String}, 1},
+    {"name_fits", "gijk_name_fits", type::Bool, {type::Str, type::Str}},
 };
 constexpr bool is_std_function(Builtin b) { return b >= Builtin::ReadFile; }
 constexpr const StdFunction& std_function(Builtin b) {
     return kStdFunctions[static_cast<std::size_t>(b) - static_cast<std::size_t>(Builtin::ReadFile)];
 }
-static_assert(std::size(kStdFunctions) == static_cast<std::size_t>(Builtin::RandomFloat) - static_cast<std::size_t>(Builtin::ReadFile) + 1);
+static_assert(std::size(kStdFunctions) == static_cast<std::size_t>(Builtin::NameFits) - static_cast<std::size_t>(Builtin::ReadFile) + 1);
 
 enum class RefKind : std::uint8_t {
     None,
@@ -225,6 +233,7 @@ struct Program {
     std::uint32_t alloc_error = kNoIndex, number_error = kNoIndex, input_error = kNoIndex; // of std, indexes into enums
     TypeTable types;
 
+    bool is_set(TypeId t) const { return types.kind(t) == TypeKind::Map && types.arg(t, 1) == type::Void; }
     // Fields of a struct type or of one case, with the type arguments filled in.
     TypeId field_type(TypeId owner, const Field& field) {
         const std::uint32_t d = types.data(owner);

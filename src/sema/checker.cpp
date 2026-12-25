@@ -57,7 +57,7 @@ private:
         bool returns_value = false;
     };
 
-    enum class Later : std::uint8_t { Range, NegativeRange, Signed, Integer, Show, Copy, Known, Number, MapKey, Memory };
+    enum class Later : std::uint8_t { Range, NegativeRange, Signed, Integer, Show, Copy, Known, Number, Order, Equal, MapKey, Memory };
     struct Check {
         Later what;
         std::uint32_t module;
@@ -512,6 +512,10 @@ private:
             case TypeKind::List: case TypeKind::Slice: case TypeKind::Array: item = one(types_.arg(b)); break;
             case TypeKind::Pieces: item = type::Str; break;
             case TypeKind::Map: {
+                if (program_.is_set(b)) {
+                    item = types_.view(types_.arg(b, 0));
+                    break;
+                }
                 const TypeId k = types_.view(types_.arg(b, 0)), v = one(types_.arg(b, 1));
                 item = types_.make(TypeKind::Tuple, {k, v});
                 break;
@@ -526,7 +530,8 @@ private:
         forget_changed(body);
         const std::set<std::uint32_t> before = cx_->narrowed;
         const std::size_t visible = cx_->scope.size();
-        if (kind(item) == TypeKind::Tuple && ast().children(names).size() == 1 && kind(base(info(over).type)) == TypeKind::Map) {
+        if (kind(item) == TypeKind::Tuple && ast().children(names).size() == 1 && kind(base(info(over).type)) == TypeKind::Map &&
+            !program_.is_set(base(info(over).type))) {
             diag_.report(msg("E0292"), at(names), {source(names)});
             item = type::Error;
         }
@@ -975,7 +980,7 @@ private:
             if (is_bit_operator(op)) later(Later::Integer, n, a);
             return compares ? type::Bool : a;
         }
-        if (equality && (a == type::Bool || kind(a) == TypeKind::Handle || program_.is_plain_enum(a))) return type::Bool;
+        if (equality && has_equal(a)) return type::Bool;
         if (equality) diag_.report(msg("E0283"), at(n), {name(a)});
         else diag_.report(msg("E0230"), at(n), {std::string(operator_text(op)), name(a)});
         return compares ? type::Bool : type::Error;
@@ -1211,11 +1216,12 @@ private:
             return out;
         };
         switch (kind(t)) {
-        case TypeKind::Str: return split("len lines() split() trim() contains() parse() copy()");
-        case TypeKind::String: return split("len lines() split() trim() contains() parse() copy() push() try_push() as_str() clear()");
-        case TypeKind::List: return split("len append() pop() get() swap() clear() copy() try_append()");
-        case TypeKind::Slice: case TypeKind::Array: return split("len get() swap() copy()");
+        case TypeKind::Str: return split("len lines() split() trim() contains() find() starts_with() ends_with() replace() upper() lower() parse() copy()");
+        case TypeKind::String: return split("len lines() split() trim() contains() find() starts_with() ends_with() replace() upper() lower() parse() copy() push() try_push() as_str() clear()");
+        case TypeKind::List: return split("len append() pop() get() swap() sort() reverse() find() contains() join() clear() copy() try_append()");
+        case TypeKind::Slice: case TypeKind::Array: return split("len get() swap() sort() reverse() find() contains() join() copy()");
         case TypeKind::Map:
+            if (program_.is_set(t)) return split("len insert() remove() contains() union() common() without() clear() copy()");
             return split("len insert() get() get_mut() add() remove() contains() clear() copy() try_insert()");
         case TypeKind::Pool: return split("len insert() get() get_mut() remove() clear() copy()");
         case TypeKind::Region: return split("reset()");
@@ -1261,7 +1267,8 @@ private:
             return type::Error;
         case TypeKind::Map: {
             if (!is_range) expr(i);
-            diag_.report(msg("E0296"), at(n), {source(b), source(i)});
+            if (program_.is_set(owner)) diag_.report(msg("E0297", "set"), at(b));
+            else diag_.report(msg("E0296"), at(n), {source(b), source(i)});
             return type::Error;
         }
         case TypeKind::Error: return type::Error;
@@ -1640,6 +1647,11 @@ private:
         return builtin(n, Builtin::Convert, to);
     }
 
+    // Does `==` work for two values of this type?
+    bool has_equal(TypeId t) const {
+        return is_numeric(t) || is_text(t) || t == type::Bool || kind(t) == TypeKind::Handle || program_.is_plain_enum(t);
+    }
+
     // rawptr(view xs), rawptr(inout x)
     TypeId address_of(NodeIdx n, std::span<const NodeIdx> args) {
         only_trusted(n, "take an address");
@@ -1829,6 +1841,12 @@ private:
                 arguments(n, w, args, {type::Str});
                 return builtin(n, Builtin::TextSplit, type::Pieces);
             }
+            if (w == "find") return reads(), arguments(n, w, args, {type::Str}), builtin(n, Builtin::TextFind, optional(type::Usize));
+            if (w == "starts_with") return reads(), arguments(n, w, args, {type::Str}), builtin(n, Builtin::TextStartsWith, type::Bool);
+            if (w == "ends_with") return reads(), arguments(n, w, args, {type::Str}), builtin(n, Builtin::TextEndsWith, type::Bool);
+            if (w == "replace") return reads(), arguments(n, w, args, {type::Str, type::Str}), builtin(n, Builtin::TextReplace, type::String);
+            if (w == "upper") return reads(), arguments(n, w, args, {}), builtin(n, Builtin::TextUpper, type::String);
+            if (w == "lower") return reads(), arguments(n, w, args, {}), builtin(n, Builtin::TextLower, type::String);
             if (w == "parse") {
                 reads();
                 arguments(n, w, args, {});
@@ -1854,6 +1872,20 @@ private:
         if (k == TypeKind::List || k == TypeKind::Slice || k == TypeKind::Array) {
             const TypeId item = types_.arg(owner);
             if (w == "get") return reads(), arguments(n, w, args, {type::Usize}), builtin(n, Builtin::ListGet, optional(types_.view(item)));
+            if (w == "sort") return later(Later::Order, n, item), changes(), arguments(n, w, args, {}), builtin(n, Builtin::ListSort, type::Void);
+            if (w == "reverse") return changes(), arguments(n, w, args, {}), builtin(n, Builtin::ListReverse, type::Void);
+            if (w == "find" || w == "contains") {
+                later(Later::Equal, n, item);
+                reads();
+                learn_key(item, args);
+                arguments(n, w, args, {types_.shallow(item) == type::String ? type::Str : item}); // everything else with == is a plain value
+                return w == "find" ? builtin(n, Builtin::ListFind, optional(type::Usize)) : builtin(n, Builtin::ListContains, type::Bool);
+            }
+            if (w == "join") {
+                if (is_open(item)) types_.unify(item, type::String, at(n));
+                if (!is_text(base(item))) diag_.report(msg("E0230"), at(word), {"join", name(item)});
+                return reads(), arguments(n, w, args, {type::Str}), builtin(n, Builtin::ListJoin, type::String);
+            }
             if (w == "swap") return changes(), arguments(n, w, args, {type::Usize, type::Usize}), builtin(n, Builtin::ListSwap, type::Void);
             if (k == TypeKind::List) {
                 if (w == "append") return changes(), arguments(n, w, args, {item}), builtin(n, Builtin::ListAppend, type::Void);
@@ -1866,6 +1898,17 @@ private:
             const TypeId key = types_.arg(owner, 0), value = types_.arg(owner, 1);
             learn_key(key, args);
             const TypeId look = key_to_find(key);
+            if (program_.is_set(owner)) {
+                if (w == "insert") return changes(), arguments(n, w, args, {key}), builtin(n, Builtin::SetInsert, type::Bool);
+                if (w == "remove") return changes(), arguments(n, w, args, {look}), builtin(n, Builtin::SetRemove, type::Bool);
+                for (const auto& [method, b] : {std::pair("union", Builtin::SetUnion), std::pair("common", Builtin::SetCommon), std::pair("without", Builtin::SetWithout)})
+                    if (w == method) return reads(), arguments(n, w, args, {types_.view(owner)}), builtin(n, b, owner);
+                if (w == "contains") return reads(), arguments(n, w, args, {look}), builtin(n, Builtin::MapContains, type::Bool);
+                if (w == "clear") return changes(), arguments(n, w, args, {}), builtin(n, Builtin::Clear, type::Void);
+                check_all(args);
+                no_member(word, t, members(owner));
+                return type::Error;
+            }
             if (w == "insert") return changes(), arguments(n, w, args, {key, value}), builtin(n, Builtin::MapInsert, optional(value));
             if (w == "try_insert") return changes(), arguments(n, w, args, {key, value}), builtin(n, Builtin::MapTryInsert, can_fail(optional(value)));
             if (w == "get") return reads(), arguments(n, w, args, {look}), builtin(n, Builtin::MapGet, optional(types_.view(value)));
@@ -1904,12 +1947,10 @@ private:
 
         check_all(args);
         // Methods of SPEC 3.5 that come in a later step.
-        constexpr std::string_view later_lists[] = {"split_at", "with_two", "retain",  "filter", "map",      "sum",  "count", "collect",
-                                                    "sort",     "sort_by",  "reverse", "find",   "contains", "join"};
-        constexpr std::string_view later_texts[] = {"find", "starts_with", "ends_with", "replace", "upper", "lower"};
+        constexpr std::string_view later_lists[] = {"split_at", "with_two", "retain", "filter", "map", "sum", "count", "collect", "sort_by"};
         const auto is_later = [&](const auto& list) { return std::find(std::begin(list), std::end(list), w) != std::end(list); };
         const bool many = k == TypeKind::List || k == TypeKind::Slice || k == TypeKind::Array || k == TypeKind::Pieces;
-        if ((many && is_later(later_lists)) || (is_text(owner) && is_later(later_texts))) {
+        if ((many && is_later(later_lists))) {
             diag_.report(msg("E0205"), at(word), {std::string(w) + "()"});
             return type::Error;
         }
@@ -2166,6 +2207,12 @@ private:
             case Later::Integer:
                 if (!is_integer(t)) diag_.report(msg("E0230"), where, {"an operator on whole numbers", name(t)});
                 break;
+            case Later::Order:
+                if (!open_inside(t) && !is_number(t) && !is_text(t)) diag_.report(msg("E0230"), where, {"sort", name(t)});
+                break;
+            case Later::Equal:
+                if (!open_inside(t) && !has_equal(t)) diag_.report(msg("E0283"), where, {name(t)});
+                break;
             case Later::Number:
                 if (!open_inside(t) && !is_number(t)) diag_.report(msg("E0210"), where, {"a number", name(t)});
                 break;
@@ -2181,7 +2228,8 @@ private:
                 break;
             case Later::MapKey:
                 if (!is_integer(t) && t != type::Bool && !is_text(t) && types_.kind(t) != TypeKind::Var) {
-                    if (told.emplace(c.module, c.node).second) diag_.report(msg("E0260"), where, {name(t)});
+                    const bool set = program_.is_set(base(program_.modules[c.module].info[c.node].type));
+                    if (told.emplace(c.module, c.node).second) diag_.report(set ? msg("E0260", "set") : msg("E0260"), where, {name(t)});
                 }
                 break;
             case Later::Known:

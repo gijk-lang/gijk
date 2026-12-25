@@ -1,0 +1,22 @@
+// Sorts what comes in: whole numbers, floats and texts, one kind on each line.
+import std.io
+
+pub fn main() -> void ! Error:
+    while true:
+        let line = try io.read_line()
+        if line == none:
+            break
+        var whole = List<i64>.new()
+        var real = List<f64>.new()
+        var small = List<u8>.new()
+        for word in line.split():
+            whole.append(try word.parse<i64>())
+            real.append(f64(try word.parse<i64>()) / 4.0)
+            small.append(u8((try word.parse<i64>()) & 255))
+        let zero = 0.0
+        if whole.len > 2:
+            real[1] = zero / zero
+        whole.sort()
+        real.sort()
+        small.sort()
+        print("{whole}{real}{small}")

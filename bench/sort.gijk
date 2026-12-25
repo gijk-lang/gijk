@@ -1,0 +1,13 @@
+// Sorts 1,000,000 random numbers a few times. bench/sort.c does the same with qsort of C.
+import std.time
+
+pub fn main():
+    var row = Random.seeded(1)
+    var numbers = List<i64>.with_capacity(1000000)
+    for i in 0..1000000:
+        numbers.append(row.between(-1000000000000, 1000000000000))
+    for i in 0..11:
+        var copy = numbers.copy()
+        let start = time.seconds()
+        copy.sort()
+        print("{((time.seconds() - start) * 1000.0).fixed(1)} ms, first {copy[0]}")
