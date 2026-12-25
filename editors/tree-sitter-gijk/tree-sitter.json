@@ -2,5 +2,5 @@
   "grammars": [
     { "name": "gijk", "camelcase": "Gijk", "scope": "source.gijk", "path": ".", "file-types": ["gijk"], "highlights": "queries/highlights.scm" }
   ],
-  "metadata": { "version": "0.1.0", "license": "Apache-2.0", "description": "Gijk grammar for Tree-sitter", "links": { "repository": "https://github.com/gijk-lang/gijk" } }
+  "metadata": { "version": "0.1.0", "license": "Apache-2.0 WITH LLVM-exception", "description": "Gijk grammar for Tree-sitter", "links": { "repository": "https://github.com/gijk-lang/gijk" } }
 }

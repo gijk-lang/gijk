@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
-project(gijkc VERSION 0.0.1 LANGUAGES CXX)
+project(gijkc VERSION 0.1.0 LANGUAGES CXX)
 
 option(GIJK_ENABLE_SANITIZERS "Build with AddressSanitizer and UBSan (Linux and macOS)" OFF)
-option(GIJK_ENABLE_LIBCLANG "Read C headers for @c_import, with libclang 16 or later" OFF)
+option(GIJK_ENABLE_LIBCLANG "Read C headers for @c_import, with the libclang of the system (16 or later)" ON)
 option(GIJK_ENABLE_FUZZING "Build the libFuzzer targets in fuzz/ (clang only)" OFF)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -17,6 +17,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_library(gijk_flags INTERFACE)
 if(MSVC)
   target_compile_options(gijk_flags INTERFACE /W4 /WX /GR- /EHsc /utf-8 /permissive-)
+  target_compile_definitions(gijk_flags INTERFACE _CRT_SECURE_NO_WARNINGS) # it warns about standard functions such as getenv
   target_link_options(gijk_flags INTERFACE /STACK:8388608) # as on Linux and macOS; Windows has 1 MB otherwise
 else()
   target_compile_options(gijk_flags INTERFACE
@@ -45,21 +46,10 @@ add_library(gijk_sema STATIC src/sema/types.cpp src/sema/program.cpp src/sema/li
 target_link_libraries(gijk_sema PUBLIC gijk_frontend)
 
 if(GIJK_ENABLE_LIBCLANG)
-  # On Ubuntu: sudo apt install libclang-dev. Set LIBCLANG_ROOT when it is in another place.
-  file(GLOB llvm_folders /usr/lib/llvm-* /opt/homebrew/opt/llvm* /usr/local/opt/llvm* "C:/Program Files/LLVM")
-  list(SORT llvm_folders COMPARE NATURAL ORDER DESCENDING)
-  find_path(LIBCLANG_INCLUDE clang-c/Index.h HINTS ${LIBCLANG_ROOT} ${llvm_folders} PATH_SUFFIXES include)
-  if(LIBCLANG_INCLUDE)
-    get_filename_component(libclang_root ${LIBCLANG_INCLUDE} DIRECTORY)
-  endif()
-  find_library(LIBCLANG_LIBRARY NAMES clang libclang HINTS ${libclang_root} PATH_SUFFIXES lib)
-  if(NOT LIBCLANG_INCLUDE OR NOT LIBCLANG_LIBRARY)
-    message(FATAL_ERROR "libclang was not found. On Ubuntu, install it with: sudo apt install libclang-dev")
-  endif()
-  message(STATUS "libclang: ${LIBCLANG_LIBRARY}")
-  add_library(gijk_cimport STATIC src/cimport/read_header.cpp)
-  target_include_directories(gijk_cimport SYSTEM PRIVATE ${LIBCLANG_INCLUDE})
-  target_link_libraries(gijk_cimport PRIVATE ${LIBCLANG_LIBRARY})
+  # gijk loads libclang when it runs, so it can be built, and mostly used, without it.
+  add_library(gijk_cimport STATIC src/cimport/read_header.cpp src/cimport/libclang.cpp)
+  target_include_directories(gijk_cimport SYSTEM PRIVATE third_party)
+  target_link_libraries(gijk_cimport PRIVATE ${CMAKE_DL_LIBS})
 else()
   add_library(gijk_cimport STATIC src/cimport/no_libclang.cpp)
 endif()
@@ -86,7 +76,7 @@ file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/generated/runtime_bytes.inc CONTENT "@
 add_library(gijk_codegen STATIC src/codegen/c_types.cpp src/codegen/c_boundary.cpp src/codegen/c23_emitter.cpp)
 target_link_libraries(gijk_codegen PUBLIC gijk_verify)
 
-add_library(gijk_driver STATIC src/driver/process.cpp src/driver/c_compiler.cpp)
+add_library(gijk_driver STATIC src/driver/process.cpp src/driver/c_compiler.cpp src/driver/install_help.cpp)
 target_include_directories(gijk_driver PRIVATE ${CMAKE_BINARY_DIR}/generated)
 target_link_libraries(gijk_driver PUBLIC gijk_core)
 
@@ -97,10 +87,13 @@ add_executable(gijk-lsp src/lsp/main.cpp)
 target_link_libraries(gijk-lsp PRIVATE gijk_lsp_server)
 
 add_executable(gijk src/cli/main.cpp)
+target_compile_definitions(gijk PRIVATE GIJK_VERSION="${PROJECT_VERSION}")
 target_link_libraries(gijk PRIVATE gijk_fmt gijk_codegen gijk_cimport gijk_driver)
 
 add_executable(bench_parse EXCLUDE_FROM_ALL bench/parse.cpp)
 target_link_libraries(bench_parse PRIVATE gijk_frontend)
+
+install(TARGETS gijk gijk-lsp RUNTIME DESTINATION bin)
 
 if(GIJK_ENABLE_FUZZING)
   add_subdirectory(fuzz)

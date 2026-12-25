@@ -46,14 +46,32 @@ TempFolder::~TempFolder() {
 
 namespace {
 
-// The compiler with every flag that all code gets. Empty when there is none.
-std::vector<std::string> compiler(const TempFolder& folder, const CompileOptions& options, std::string& used) {
-    const fs::path probe = folder.path() / "probe.c";
-    if (!write_file(probe, "typeof(nullptr) *gijk_probe = nullptr;\n")) return {};
+constexpr int kNewestClang = 30, kOldestClang = 18, kNewestGcc = 25, kOldestGcc = 13;
+
+// The names that a C compiler can have on this system, the best one first.
+std::vector<std::string> compiler_names() {
+    std::vector<std::string> out{"clang", "gcc", "cc"};
+#ifdef _WIN32
+    out.insert(out.begin() + 1, "C:\\Program Files\\LLVM\\bin\\clang.exe"); // its installer does not change PATH
+#else
+    for (int v = kNewestClang; v >= kOldestClang; --v) out.push_back("clang-" + std::to_string(v));
+    for (int v = kNewestGcc; v >= kOldestGcc; --v) out.push_back("gcc-" + std::to_string(v));
+#endif
+    return out;
+}
+
+// The compiler with every flag that all code gets. Without one that works, `why` says what is missing.
+std::vector<std::string> compiler(const TempFolder& folder, const CompileOptions& options, std::string& used, CompileResult& why) {
+    why = CompileResult::Failed;
+    const fs::path probe = folder.path() / "probe.c", plain = folder.path() / "plain.c";
+    if (!write_file(probe, "#include <stdio.h>\ntypeof(nullptr) *gijk_probe = nullptr;\n") ||
+        !write_file(plain, "typeof(nullptr) *gijk_probe = nullptr;\n"))
+        return {};
+    why = CompileResult::NoCompiler;
 
     // C23 has two names: compilers from before the standard was final call it c2x.
     std::vector<std::string> names{options.compiler};
-    if (options.compiler.empty()) names = {"clang", "gcc", "cc"};
+    if (options.compiler.empty()) names = compiler_names();
     std::vector<std::string> command;
     used.clear();
     for (const std::string& name : names) {
@@ -63,9 +81,19 @@ std::vector<std::string> compiler(const TempFolder& folder, const CompileOptions
             used = name;
             break;
         }
-        used += (used.empty() ? "`" : ", `") + name + '`';
     }
-    if (command.empty()) return command;
+    if (command.empty()) { // which name says most about the reason?
+        for (const std::string& name : names) {
+            if (run_program({name, "--version"}, true) != 0) continue;
+            used = name;
+            why = CompileResult::OldCompiler;
+            for (const char* standard : {"-std=c23", "-std=c2x"})
+                if (run_program({name, standard, "-fsyntax-only", plain.string()}, true) == 0) why = CompileResult::NoLibrary;
+            if (why == CompileResult::NoLibrary) break;
+        }
+        if (why == CompileResult::NoCompiler) used = options.compiler.empty() ? "`clang`, `gcc` and `cc`" : '`' + options.compiler + '`';
+        return command;
+    }
 
     // -ffp-contract=off: a * b + c gives the same number on every machine. -w: warnings are for people who write C.
     for (const char* flag : {"-ffp-contract=off", "-w"}) command.emplace_back(flag);
@@ -91,8 +119,9 @@ bool runs(std::vector<std::string> command, const std::vector<std::string>& more
 CompileResult compile_c(const TempFolder& folder, std::string_view code, const fs::path& program, const CompileOptions& options, std::string& used) {
     const fs::path source = folder.path() / "program.c";
     if (!write_file(source, code) || !write_file(folder.path() / "gijk_rt.h", runtime_header())) return CompileResult::Failed;
-    const std::vector<std::string> command = compiler(folder, options, used);
-    if (command.empty()) return CompileResult::NoCompiler;
+    CompileResult why = CompileResult::Done;
+    const std::vector<std::string> command = compiler(folder, options, used, why);
+    if (command.empty()) return why;
     std::vector<std::string> rest{source.string(), "-o", program.string()};
 #ifdef _WIN32
     rest.insert(rest.end(), options.link.begin(), options.link.end());
@@ -105,8 +134,9 @@ CompileResult compile_c(const TempFolder& folder, std::string_view code, const f
 
 CompileResult compile_library(const TempFolder& scratch, const fs::path& folder, const std::string& name, const CompileOptions& options,
                               std::string& used, std::vector<std::string>& made) {
-    const std::vector<std::string> command = compiler(scratch, options, used);
-    if (command.empty()) return CompileResult::NoCompiler;
+    CompileResult why = CompileResult::Done;
+    const std::vector<std::string> command = compiler(scratch, options, used, why);
+    if (command.empty()) return why;
     const std::string source = (folder / (name + ".c")).string(), object = (scratch.path() / (name + ".o")).string();
 #ifdef _WIN32
     const std::string fixed = name + ".lib", shared = name + ".dll";

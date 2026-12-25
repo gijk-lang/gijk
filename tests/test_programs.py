@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs every program in tests/run and the code blocks of docs/first-hour.md.
+"""Runs every program in tests/run and the code blocks of README.md and docs/first-hour.md.
 
 Usage: test_programs.py path/to/gijk C-COMPILER [part of a name]
 
@@ -15,6 +15,7 @@ GIJK, CC = pathlib.Path(sys.argv[1]).resolve(), sys.argv[2]
 ONLY = sys.argv[3] if len(sys.argv) > 3 else ""
 HERE = pathlib.Path(__file__).resolve().parent
 WINDOWS = os.name == "nt"
+PAGES = [HERE.parent / "README.md", HERE.parent / "docs" / "first-hour.md"]
 WARNINGS = ["-Wall", "-Wextra", "-Werror", "-Wno-unused", "-Wno-type-limits", "-Wno-missing-field-initializers", "-Wno-unknown-warning-option", "-Wno-psabi", "-Wno-cast-function-type", "-Wno-infinite-recursion", "-Wno-maybe-uninitialized"]
 MODES = {"O3": ["-O3"], "O0 with sanitizers": ["-O0", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]}
 
@@ -59,29 +60,27 @@ def check(folder, name, want, temp, flag, env):
             if g != w: problems.append(f"{name}, {mode}: wrong {what}\n--- got ---\n{g}\n--- want ---\n{w}\n-----------")
     return problems
 
-def guide_programs(temp):
-    """The code blocks of the guide. The block after a program with the first line "$ gijk run name" is what it shows."""
-    guide = HERE.parent / "docs" / "first-hour.md"
-    if not guide.exists(): return []
-    folder = temp / "guide"
+def guide_programs(guide, temp):
+    """The code blocks of a page. The block after a program with the first line "$ gijk run name" is what it shows."""
+    folder = temp / guide.stem
     folder.mkdir()
     names = []
     for kind, block in re.findall(r"^```(\w*)\n(.*?)^```$", guide.read_text(encoding="utf-8"), re.M | re.S):
         if kind == "gijk":
             name = re.match(r"// (\w+)\.gijk\n", block)
-            if not name: sys.exit("first-hour.md: a program needs its file name in the first line:\n" + block)
+            if not name: sys.exit(guide.name + ": a program needs its file name in the first line:\n" + block)
             (folder / f"{name[1]}.gijk").write_text(block, encoding="utf-8")
         elif kind == "text" and (file := re.match(r"(\w+\.txt):\n", block)):
             (folder / file[1]).write_text(block[file.end():], encoding="utf-8")
         elif kind == "text" and (ran := re.match(r"\$ gijk run (\w+)\.gijk\n", block)):
             names.append((ran[1], block[ran.end():]))
-    return [(folder, n, out) for n, out in names]
+    return [(folder, n, out, guide.name) for n, out in names]
 
-def guide_block(folder, name, want):
+def guide_block(folder, name, want, page):
     """Some blocks show an error of the compiler, so the whole screen counts."""
     ran = subprocess.run([GIJK, "run", f"--cc={CC}", f"{name}.gijk"], cwd=folder, capture_output=True)
     got = text(ran.stdout) + text(ran.stderr)
-    return [] if got.strip() == want.strip() else [f"first-hour.md, {name}.gijk\n--- got ---\n{got}\n--- the guide says ---\n{want}\n-----------"]
+    return [] if got.strip() == want.strip() else [f"{page}, {name}.gijk\n--- got ---\n{got}\n--- the page says ---\n{want}\n-----------"]
 
 def main():
     if shutil.which(CC) is None: sys.exit(f"{CC} is not installed")
@@ -92,10 +91,10 @@ def main():
             folder = HERE / "run"
             jobs = [pool.submit(check, folder, p.stem, expected(folder, p.stem), temp, flag, env) for p in sorted(folder.glob("*.gijk")) if ONLY in p.stem]
             programs = len(jobs)
-            jobs += [pool.submit(guide_block, *g) for g in guide_programs(temp) if ONLY in g[1]]
+            jobs += [pool.submit(guide_block, *g) for page in PAGES for g in guide_programs(page, temp) if ONLY in g[1]]
             problems = [p for j in jobs for p in j.result()]
     for p in problems: print(p)
-    print(f"{programs} programs and {len(jobs) - programs} blocks of the guide with {CC}, {len(problems)} problems")
+    print(f"{programs} programs and {len(jobs) - programs} blocks of the pages with {CC}, {len(problems)} problems")
     sys.exit(1 if problems else 0)
 
 main()

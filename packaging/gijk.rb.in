@@ -1,0 +1,29 @@
+# The Homebrew formula. The release workflow fills in the version and the checksum.
+class Gijk < Formula
+  desc "Memory-safe language that reads like Python and compiles to C"
+  homepage "https://github.com/gijk-lang/gijk"
+  url "https://github.com/gijk-lang/gijk/archive/refs/tags/v@VERSION@.tar.gz"
+  sha256 "@SHA256@"
+  license "Apache-2.0" => { with: "LLVM-exception" }
+
+  depends_on "cmake" => :build
+
+  on_linux do
+    depends_on "gcc"
+  end
+
+  def install
+    system "cmake", "-S", ".", "-B", "build", "-DBUILD_TESTING=OFF", *std_cmake_args
+    system "cmake", "--build", "build"
+    system "cmake", "--install", "build"
+  end
+
+  test do
+    (testpath/"hello.gijk").write <<~GIJK
+      pub fn main():
+          print("hello {1 + 1}")
+    GIJK
+    assert_equal "hello 2\n", shell_output("#{bin}/gijk run hello.gijk")
+    assert_match version.to_s, shell_output("#{bin}/gijk --version")
+  end
+end
