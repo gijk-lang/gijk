@@ -1,0 +1,7 @@
+pub fn load(id: u64) -> Dashboard ! ApiError with IO.Net, Async, Alloc:
+    let user: User
+    let posts: List<Post>
+    parallel:
+        user = try fetch_user(id)
+        posts = try fetch_posts(id)
+    return .{ user: user, posts: posts }

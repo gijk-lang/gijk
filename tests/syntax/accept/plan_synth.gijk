@@ -1,0 +1,11 @@
+import std.math
+
+pub struct Synth:
+    phase: f32
+    step: f32
+
+@without(Alloc, IO, Async)
+pub fn fill(synth: inout Synth, out: inout [f32]):
+    for i in 0..out.len:
+        out[i] = 0.2 * math.sin(synth.phase)
+        synth.phase = (synth.phase + synth.step) % math.TAU

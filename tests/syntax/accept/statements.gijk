@@ -1,0 +1,29 @@
+@without(Alloc, IO, Async)
+@receipt(max_spills = 0,)
+@baremetal pub fn f<T: Ord + Hash, U, comptime N: usize>(x: T):
+    var a: i32
+    let (b, c) = pair
+    region r:
+        parallel:
+            a = try one()
+            two()
+        parallel for (i, x) in xs:
+            x.run()
+    while a < b:
+        if a:
+            break
+        else if b:
+            continue
+        else:
+            return
+    match x:
+        A, B -> 1
+        C(p, q) if p > q -> 2
+        Module.D:
+            three()
+        1, "two", r"three", true, none -> 4
+        name -> 5
+        _ -> 6
+
+pub comptime fn g():
+    x

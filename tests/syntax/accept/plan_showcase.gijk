@@ -1,0 +1,44 @@
+import std.io
+import std.json
+
+pub struct Order:
+    id: u64
+    customer: String
+    cents: i64
+
+pub enum LoadError:
+    Missing(path: String)
+    BadJson(line: u32)
+
+// Types of a private function come from its calls in this file.
+fn big_spenders(orders, limit):
+    return orders.filter(|o| o.cents > limit).map(|o| o.customer.copy()).collect()
+
+fn load(path: str) -> List<Order> ! LoadError with IO.File, Alloc:
+    let text = io.read_file(path) catch:
+        return LoadError.Missing(path.copy())
+    return json.parse<List<Order>>(text) catch |e|:
+        return LoadError.BadJson(e.line)
+
+// Borrowing from an argument is written once, in the signature.
+pub fn cheapest(orders: view List<Order>) -> ?view Order from orders:
+    var best: ?usize = none
+    for i in 0..orders.len:
+        if best == none or orders[i].cents < orders[best ?? 0].cents:
+            best = i
+    let index = best ?? return none
+    return view orders[index]
+
+pub fn main() -> void ! LoadError:
+    let orders = try load("orders.json")
+    for name in big_spenders(orders, 10_000):
+        print("{name}")
+    match cheapest(orders):
+        none -> print("no orders")
+        order -> print("cheapest: {order.customer} at {order.cents}")
+
+// The same loop with a promise about its machine code.
+@receipt(simd_width = 256)
+pub fn scale(samples: inout [f32], gain: f32):
+    for i in 0..samples.len:
+        samples[i] *= gain

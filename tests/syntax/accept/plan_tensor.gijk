@@ -1,0 +1,7 @@
+import std.simd
+import gijk.tensor
+
+pub fn apply(weights: view Tensor<f32>, input: view [f32], out: inout [f32]):
+    out.parallel_each(|i, slot: inout f32| {
+        slot = simd.dot(weights.row(i), input)
+    })

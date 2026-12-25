@@ -1,0 +1,19 @@
+import std.arch
+
+pub fn add_256(a: view [u64; 4], b: view [u64; 4], sum: inout [u64; 4]) -> bool:
+    var carry = false
+    for i in 0..4:
+        (sum[i], carry) = arch.add_carry(a[i], b[i], carry)
+    return carry
+
+@constant_time
+@receipt(max_spills = 0, max_code_bytes = 32)
+pub fn select(use_a: bool, a: u64, b: u64) -> u64:
+    return arch.select(use_a, a, b)
+
+@cpu("sse4.2")
+fn checksum(words: view [u64]) -> u64:
+    var crc: u64 = 0xffff_ffff
+    for w in words:
+        crc = arch.crc32c(crc, w)
+    return crc
