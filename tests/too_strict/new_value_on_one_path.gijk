@@ -1,0 +1,9 @@
+// E0302: `xs` keeps the memory of the caller on one path and gets new memory on the other, and both are fine
+fn at_least_one(xs: inout List<String>):
+    if xs.len == 0:
+        xs = ["nobody"]
+
+pub fn main():
+    var xs = List<String>.new()
+    at_least_one(inout xs)
+    print(xs.len)
