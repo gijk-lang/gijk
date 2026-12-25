@@ -3,8 +3,9 @@
 #include "core/interner.hpp"
 #include "hir/hir.hpp"
 #include "sema/checker.hpp"
+#include "verify/check_program.hpp"
+#include "verify/fix.hpp"
 #include "verify/hir_sanity.hpp"
-#include "verify/region_checker.hpp"
 
 #include "check.hpp"
 
@@ -27,11 +28,8 @@ Result verified(const std::string& text, const std::string& file = "main.gijk", 
     Result out;
     Program p = analyze(sources, main, names, diag, [](const std::string&) { return std::nullopt; }, false);
     if (!diag.has_errors()) {
-        std::vector<hir::Function> functions = hir::lower(p, sources, names);
-        hir::check_moves(p, names, functions, diag);
-        if (verify::check_stored_views(p, names, functions, diag)) verify::check_regions(p, sources, names, functions, diag);
+        std::vector<hir::Function> functions = verify::check_program(p, sources, names, diag);
         if (!diag.has_errors()) {
-            hir::check_moves(p, names, functions, diag);
             for (hir::Function& f : functions)
                 if (damage != nullptr && !p.modules[p.functions[f.decl].module].is_std) damage(f);
             out.sane = verify::hir_sanity(p, sources, names, functions);
@@ -324,6 +322,39 @@ void last_check() {
     CHECK(!sane([](Function& f) { for (Expr& e : f.exprs) if (e.op == Op::Local) e.index = 9999; }).empty());
 }
 
+void fixes() {
+    const auto fixed = [](const std::string& text) {
+        const auto out = verify::fix("main.gijk", text, [](const std::string&) { return std::nullopt; });
+        if (out) CHECK_SAME(verified(*out).shown, ""); // what it writes always passes
+        return out.value_or("no");
+    };
+    const auto in = [&](const std::string& lines, const std::string& head) { return fixed(head + "\n    " + lines + "\n"); };
+    const auto same = [&](const std::string& lines, const std::string& head, const std::string& want) { CHECK_SAME(in(lines, head), want + "\n"); };
+    // One change of every kind.
+    same("eat(xs)\n    print(xs.len)", "fn eat(xs: List<String>):\n    print(xs.len)\nfn f(xs: List<String>):",
+         "fn eat(xs: List<String>):\n    print(xs.len)\nfn f(xs: List<String>):\n    eat(xs.copy())\n    print(xs.len)");
+    same("let n = 1\n    n += 1\n    print(n)", "fn f():", "fn f():\n    var n = 1\n    n += 1\n    print(n)");
+    same("var xs = [\"a\"]\n    grow(xs)", "fn grow(xs: inout List<String>):\n    xs.append(\"a\")\nfn f():",
+         "fn grow(xs: inout List<String>):\n    xs.append(\"a\")\nfn f():\n    var xs = [\"a\"]\n    grow(inout xs)");
+    same("return b", "fn f(a: String, b: String) -> String:", "fn f(a: String, b: String) -> String from b:\n    return b");
+    same("var xs = List<String>.new()\n    region r:\n        let s = \"a{1}\" using r\n        xs.append(s)\n    print(xs.len)", "fn f():",
+         "fn f():\n    var xs = List<String>.new()\n    region r:\n        let s = \"a{1}\"\n        xs.append(s)\n    print(xs.len)");
+    // Several mistakes, and one that shows only after another is gone.
+    same("let ys = xs\n    ys.append(\"a\")\n    print(xs.len)\n    print(ys.len)", "fn f(xs: List<String>):",
+         "fn f(xs: List<String>):\n    var ys = xs.copy()\n    ys.append(\"a\")\n    print(xs.len)\n    print(ys.len)");
+    // The outermost region is the only one that lives long enough. Between two, the programmer decides.
+    const std::string two = "fn f():\n    region a:\n        region b:\n            var xs = List<String>.new() using $\n            region c:\n"
+                            "                let s = \"a{1}\" using c\n                xs.append(s)\n            print(xs.len)\n";
+    const auto with = [&](const std::string& r) { return std::string(two).replace(two.find('$'), 1, r); };
+    CHECK(fixed(with("a")).find("let s = \"a{1}\" using a") != std::string::npos);
+    CHECK_SAME(fixed(with("b")), "no");
+    // Nothing to be sure about, or a change that is not on the list.
+    CHECK_SAME(fixed("fn f():\n    print(nope)\n"), "no");
+    CHECK_SAME(fixed("fn f(n: i64):\n    let n2 = 1\n    n2 += 1\n    print(nope)\n"), "no");
+    CHECK_SAME(fixed("struct S:\n    v: view String\n"), "no");
+    CHECK_SAME(fixed("fn f(\n"), "no");
+}
+
 } // namespace
 
 int main() {
@@ -336,5 +367,6 @@ int main() {
     needed_lean();
     messages();
     last_check();
+    fixes();
     return check::result();
 }

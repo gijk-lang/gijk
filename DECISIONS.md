@@ -227,6 +227,18 @@ Closures do not exist yet, so "closure captures count" in rule 3 has no test. It
 | `src/verify/hir_sanity.cpp` checks everything once more just before C is written. When it finds something, gijk stops with E0911 and writes no C code. | A mistake in the compiler must not become a program that touches freed memory. |
 | `tests/too_strict/` holds safe programs that are rejected, `tests/unsound/` programs that were accepted by mistake. A test checks that both stay rejected with the error in their first line. | The first list shows what a later version could allow, the second must never shrink. |
 
+## Step 3.4: Check and fix
+
+| Decision | Reason |
+| :--- | :--- |
+| `gijk fix file.gijk` writes the file only when it passes every check afterwards. Otherwise nothing changes, and it shows the mistakes. | A half corrected file would be harder to understand than the old one. |
+| It makes only the changes that the plan lists, although other messages also know better code, such as a missing `pub`. Only the named file changes, not the files it imports. | Those are choices of the programmer. |
+| It moves a new value to another region only when that is the one region that lives long enough, or when the container is in no region. Making it in no region would always work too, so it does not count as a second choice. | "Only one choice" in the plan can be read in two ways. With the strict one, gijk could not correct the example of plan section 2.5. |
+| `inout` parameters are `restrict` in C, except `inout Region`. | Rule 3 promises that nothing else in the call reaches them. The same region may be lent twice. |
+| Messages of the memory rules say first what would go wrong, then which rule it breaks. E0302 for the example in plan section 2.5 keeps the words of the plan. | Step 3.4 of the plan. |
+| On Windows the tests run the sanitizer with `handle_segv=0`. | It would report a full stack before the runtime can. Uses of freed memory are reported as before. |
+| `gijk run --sanitize` on Windows needs the folder of the sanitizer DLL of clang in `PATH`. The tests find it themselves. | clang does not link the sanitizer into the program there. |
+
 ## Later
 
 - New in the plan, all as library functions of SPEC 3.5: input, numbers, time and random (step 4.4), files, lists, text and
@@ -237,7 +249,6 @@ Closures do not exist yet, so "closure captures count" in rule 3 has no test. It
 - Colours in terminal output.
 - Warn about invisible characters that reorder text in comments and strings.
 - `README.md` still describes v8.2: `Handle<T, r>`, `! Async`, and "Zero-Cost C FFI". Update it to v9.1.
-- `CONTRIBUTING.md`: add the line from plan section 2.8 about the limit of 40 reserved words.
 - After 1.0: a Gijk library for building web pages, with no new grammar. Look at it again if browsers give WebAssembly direct
   access to the page. Until then the page stays in HTML and JavaScript, and Gijk does the heavy work through WebAssembly,
   from Phase 5.

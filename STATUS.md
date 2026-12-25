@@ -2,12 +2,13 @@
 
 What works now. Updated after every step of the Gijk Master Plan v9.1.
 
-**Current step:** 3.3 (cross-check against the proof), Phase 3. Gates 1 and 2 passed on 25 December 2026.
+**Current step:** 3.4 (check and fix), Phase 3. Gate 3 is open until macOS and Windows have passed. Gates 1 and 2 passed on 25 December 2026.
 
 ## Works
 
 - `SPEC.md` holds Part 3 of the plan (SPEC v0.4.1). `tools/gijk_parse.py` accepts every code block in it.
 - The build: C++20 with CMake on Linux, macOS and Windows, with ASan and UBSan on Linux and macOS.
+  The Gijk programs of the tests run with both on Windows too.
 - `src/core/arena.hpp`: bump allocator.
 - `src/core/interner.hpp`: one `uint32_t` number (`SymId`) for every name.
 - `src/core/source.hpp`: source files, byte offset to line and column, counted in characters.
@@ -25,6 +26,9 @@ What works now. Updated after every step of the Gijk Master Plan v9.1.
 - `src/sema/`: modules and imports, declarations in any order, types of locals and of private functions from their use, `?T`
   with smart casts, `T ! E` with `try`, `catch` and `??`, `match` that covers every value, generic functions and structs, and
   constants. It reports 94 kinds of mistakes (E0201 to E0299). A type error shows where the needed type comes from.
+- `gijk check --json file.gijk`: the same mistakes for editors and other tools.
+- `gijk fix file.gijk`: adds `.copy()`, `var`, `inout` or `from`, or moves a new value to the region that lives long enough. It
+  writes the file only when it has no mistakes left.
 - `src/hir/`: the program in small steps, with every move, copy, drop, index check and overflow check written down.
   `gijk check --dump-hir file.gijk` shows it. Using a value after it moved, a value that is not set on every path, and
   taking a part out of a value are errors (E0310 to E0314). Values end in reverse order on every way out of a block.
@@ -33,9 +37,10 @@ What works now. Updated after every step of the Gijk Master Plan v9.1.
   checker follows `check` in `proofs/Model.lean` case by case. The four programs of `proofs/Needed.lean` are rejected.
 - `from` can be left out when only one parameter can give the result its memory.
 - `tests/model_diff/`: gijk and the Lean model gave the same verdict on 100,000 generated programs on 25 December 2026. The
-  34,364 accepted ones ran with sanitizers and without a report. Every test run repeats this with 150 programs.
+  34,724 accepted ones ran with sanitizers and without a report. Every test run repeats this with 150 programs.
 - `src/verify/hir_sanity.cpp`: checks the memory rules and every drop once more just before C is written.
 - `tests/too_strict/`: safe programs that gijk rejects, each with the reason.
+- `inout` parameters are `restrict` in the C code.
 - `runtime/gijk_rt.h`: the C23 runtime in one header, with regions, `List`, `String`, `Map`, `Pool`, checked arithmetic and
   `gijk_trap`. Tested in C with clang and gcc under ASan and UBSan, compiled freestanding, and run as wasm32.
 - `gijk run file.gijk` and `gijk build file.gijk`: functions, structs, enums, `match`, `List`, `Map`, `Pool`, `String`, regions,
