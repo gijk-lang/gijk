@@ -87,10 +87,11 @@ def main():
             (tree / path).write_text("")
         def by_python(pattern):
             found = set(p.replace("\\", "/") for p in glob.glob(pattern, root_dir=folder, recursive=True))
+            # On Windows, `*.txt` of Python also finds b.TXT. In Gijk, capital letters are other letters on every system.
+            if pattern.endswith(".txt"): found = {p for p in found if not p.endswith(".TXT")}
             return "|".join(sorted((p for p in found if not p.endswith("/")), key=str.encode)) + "\n"
         patterns = ["tree/*", "tree/*.txt", "tree/?.txt", "tree/??.*", "tree/**/*.txt", "tree/**/a.txt", "tree/x/*", "tree/*/*", "tree/*/y/*.md", "tree/[ab]*", "tree/[!ab]*",
                     "tree/[a-f]*", "tree/a[[]1].txt", "tree/.*", "tree/.h*", "tree/**/z/**/a.txt", "tree/a.txt", "tree/no", "no/*", "tree/a.txt/*", "tree/*.no", "tree/[]-a]*", "tree/a*b*", "tree/***.txt"]
-        if WINDOWS: patterns = [p for p in patterns if p not in ("tree/*.txt", "tree/?.txt", "tree/??.*", "tree/***.txt")] # Python also finds b.TXT there
         for p in patterns: check(f"glob {p}", does("glob", p), by_python(p))
         check("glob with two //", does("glob", "tree//x/*"), "tree/x/a.txt|tree/x/y\n")
         check("glob everything", does("glob", "tree/x/**"), "tree/x/a.txt|tree/x/y|tree/x/y/a.txt|tree/x/y/b.md\n")
