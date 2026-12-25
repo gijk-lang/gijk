@@ -37,9 +37,13 @@ constexpr WithArgs kContainers[] = {
 constexpr std::string_view kLaterTypes[] = {"Set", "vec", "StackRegion", "rawptr", "c_int", "c_str", "Sandbox", "BoxPtr",
                                             "Unchecked", "FastHash", "Mutex", "Atomic", "Channel", "Hasher", "Ordering"};
 
+// Functions of `std.fs` and `std.io` that come in a later step.
+constexpr std::string_view kLaterFunctions[] = {"write_text", "append_text", "exists", "remove", "make_dir",
+                                                "list_dir",   "glob",        "ask",    "read_line"};
+
 constexpr std::string_view kAttributes[] = {
     "export_c", "export_js", "c_import", "ffi_safe", "trusted", "packed", "align", "without", "baremetal",
-    "entry", "interrupt", "cpu", "constant_time", "receipt"};
+    "entry", "interrupt", "cpu", "constant_time", "receipt", "test"};
 
 struct Foreign {
     std::string_view word, gijk;
@@ -320,6 +324,7 @@ const Declared* Resolver::find_in_module(std::uint32_t module, SymId name, std::
     const auto it = m.names.find(name);
     const std::string word(names_.text(name));
     if (it == m.names.end() || it->second.kind == RefKind::Module) {
+        if (m.is_std && one_of(word, kLaterFunctions)) return not_yet(at, m.name + "." + word + "()"), nullptr;
         std::vector<std::string_view> known;
         for (const auto& [n, d] : m.names)
             if (d.pub) known.push_back(names_.text(n));
@@ -335,6 +340,8 @@ const Declared* Resolver::find_in_module(std::uint32_t module, SymId name, std::
     }
     return &it->second;
 }
+
+bool Resolver::is_later_type(std::string_view word) { return one_of(word, kLaterTypes); }
 
 void Resolver::unknown_name(std::uint32_t module, SymId name, Span at, std::span<const SymId> locals, bool a_type) {
     const std::string word(names_.text(name));

@@ -762,7 +762,10 @@ private:
         case NodeKind::Index: return index(n);
         case NodeKind::StructValue: return struct_value(n, hint);
         case NodeKind::Using: return using_region(n, hint);
-        case NodeKind::Generic: diag_.report(msg("E0269"), at(n), {source(n)}); return type::Error;
+        case NodeKind::Generic:
+            if (Resolver::is_later_type(source(ast().child(n, 0)))) not_yet(ast().child(n, 0), std::string(source(ast().child(n, 0))));
+            else diag_.report(msg("E0269"), at(n), {source(n)});
+            return type::Error;
         case NodeKind::Closure: not_yet(n, "a function without a name"); return type::Error;
         default: return type::Error;
         }
@@ -1797,12 +1800,15 @@ private:
         if (k == TypeKind::Region && w == "reset") return changes(), arguments(n, w, args, {}), builtin(n, Builtin::RegionReset, type::Void);
 
         check_all(args);
-        if (w == "split_at" || w == "with_two" || w == "retain" || w == "filter" || w == "map" || w == "sum" || w == "count" ||
-            w == "collect" || w == "sort" || w == "join") {
-            if (k == TypeKind::List || k == TypeKind::Slice || k == TypeKind::Array || k == TypeKind::Pieces) {
-                diag_.report(msg("E0205"), at(word), {std::string(w) + "()"});
-                return type::Error;
-            }
+        // Methods of SPEC 3.5 that come in a later step.
+        constexpr std::string_view later_lists[] = {"split_at", "with_two", "retain",  "filter", "map",      "sum",  "count", "collect",
+                                                    "sort",     "sort_by",  "reverse", "find",   "contains", "join"};
+        constexpr std::string_view later_texts[] = {"find", "starts_with", "ends_with", "replace", "upper", "lower", "parse"};
+        const auto is_later = [&](const auto& list) { return std::find(std::begin(list), std::end(list), w) != std::end(list); };
+        const bool many = k == TypeKind::List || k == TypeKind::Slice || k == TypeKind::Array || k == TypeKind::Pieces;
+        if ((many && is_later(later_lists)) || (is_text(owner) && is_later(later_texts)) || (is_numeric(owner) && w == "fixed")) {
+            diag_.report(msg("E0205"), at(word), {std::string(w) + "()"});
+            return type::Error;
         }
         const std::vector<std::string> known = members(owner);
         if (std::find(known.begin(), known.end(), std::string(w)) != known.end()) {
