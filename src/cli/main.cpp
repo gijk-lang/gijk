@@ -7,6 +7,9 @@
 #include "fmt/printer.hpp"
 #include "hir/hir.hpp"
 #include "sema/checker.hpp"
+#include "verify/check_program.hpp"
+#include "verify/fix.hpp"
+#include "verify/hir_sanity.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -29,7 +32,8 @@ constexpr std::string_view kHelp =
     "\n"
     "  gijk run file.gijk                      run a program\n"
     "  gijk build [options] file.gijk          make a program that runs without gijk\n"
-    "  gijk check file.gijk                    look for mistakes in a program, without running it\n"
+    "  gijk check [--json] file.gijk           look for mistakes in a program, without running it\n"
+    "  gijk fix file.gijk                      make the changes that `gijk check` is sure about\n"
     "  gijk fmt [--check] [files or folders]   write files in the standard layout\n"
     "\n"
     "Options of gijk build and gijk run:\n"
@@ -39,6 +43,7 @@ constexpr std::string_view kHelp =
     "  --sanitize                              also stop on mistakes in memory use\n"
     "  --cc=name                               the C compiler to use, otherwise clang, gcc or cc\n"
     "\n"
+    "gijk check --json shows the mistakes in a form for editors and other tools.\n"
     "gijk check --dump-hir also shows the program in small steps, with every move, copy, drop and check.\n"
     "gijk fmt takes every .gijk file in this folder and the folders in it when no name is given.\n"
     "With --check it changes nothing, and only shows the files that would change.\n";
@@ -52,6 +57,28 @@ struct Argument {
     std::string text;
     Span at; // in the command line, which is a source file too, so that errors can point at it
 };
+
+// Writes a new file next to the old one and then swaps them, so that a full disk cannot destroy the old one.
+std::string replace_file(const fs::path& path, const std::string& text) {
+    std::error_code error;
+    const fs::path target = fs::canonical(path, error); // follows links
+    if (error) return error.message();
+    fs::path fresh = target;
+    fresh += ".gijk-new";
+    std::ofstream out(fresh, std::ios::binary | std::ios::trunc);
+    out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    out.close();
+    std::string problem;
+    if (!out) {
+        problem = "the new text could not be saved";
+    } else {
+        fs::permissions(fresh, fs::status(target, error).permissions(), error);
+        if (!error) fs::rename(fresh, target, error);
+        if (error) problem = error.message();
+    }
+    if (!problem.empty()) fs::remove(fresh, error);
+    return problem;
+}
 
 class Fmt {
 public:
@@ -101,33 +128,11 @@ private:
         const std::optional<std::string> result = format(sources_, *id, names_, diag_);
         if (!result || *result == sources_.file(*id).text()) return;
         if (!check_) {
-            if (const std::string problem = write(path, *result); !problem.empty())
+            if (const std::string problem = replace_file(path, *result); !problem.empty())
                 return void(diag_.report(msg("E0905"), at, {name, problem}));
         }
         ++changed_;
         std::printf("%s %s\n", check_ ? "would change" : "changed", name.c_str());
-    }
-
-    // Writes a new file next to the old one and then swaps them, so that a full disk cannot destroy the old one.
-    static std::string write(const fs::path& path, const std::string& text) {
-        std::error_code error;
-        const fs::path target = fs::canonical(path, error); // follows links
-        if (error) return error.message();
-        fs::path fresh = target;
-        fresh += ".gijk-fmt-new";
-        std::ofstream out(fresh, std::ios::binary | std::ios::trunc);
-        out.write(text.data(), static_cast<std::streamsize>(text.size()));
-        out.close();
-        std::string problem;
-        if (!out) {
-            problem = "the new text could not be saved";
-        } else {
-            fs::permissions(fresh, fs::status(target, error).permissions(), error);
-            if (!error) fs::rename(fresh, target, error);
-            if (error) problem = error.message();
-        }
-        if (!problem.empty()) fs::remove(fresh, error);
-        return problem;
     }
 
     SourceManager& sources_;
@@ -169,6 +174,7 @@ public:
         }
         if (args_[0].text == "fmt") return format_files();
         if (args_[0].text == "check") return check();
+        if (args_[0].text == "fix") return fix();
         if (args_[0].text == "build") return build(false);
         if (args_[0].text == "run") return build(true);
         diag_.report(msg("E0902"), args_[0].at, {args_[0].text});
@@ -197,10 +203,17 @@ private:
     }
 
     int check() {
-        bool dump = false;
+        bool dump = false, json = false;
+        const auto show = [&](int code) {
+            if (!json) return this->show(code);
+            const std::string all = diag_.render_json();
+            std::fwrite(all.data(), 1, all.size(), stdout);
+            return code;
+        };
         std::optional<Argument> path;
         for (std::size_t i = 1; i < args_.size(); ++i) {
             if (args_[i].text == "--dump-hir") dump = true;
+            else if (args_[i].text == "--json") json = true;
             else if (args_[i].text.starts_with('-')) unknown_option(args_[i]);
             else if (path) diag_.report(msg("E0907"), args_[i].at, {"check"});
             else path = args_[i];
@@ -210,11 +223,48 @@ private:
         Program program;
         std::vector<hir::Function> functions;
         const bool fine = compile(*path, false, program, functions);
-        if (dump)
+        if (dump && !json)
             for (const hir::Function& f : functions)
                 if (!program.modules[program.functions[f.decl].module].is_std)
                     std::printf("%s\n", hir::dump(program, names_, f).c_str());
         return show(fine ? kDone : kFailed);
+    }
+
+    int fix() {
+        std::optional<Argument> path;
+        for (std::size_t i = 1; i < args_.size(); ++i) {
+            if (args_[i].text.starts_with('-')) unknown_option(args_[i]);
+            else if (path) diag_.report(msg("E0907"), args_[i].at, {"fix"});
+            else path = args_[i];
+        }
+        if (!path && !diag_.has_errors()) diag_.report(msg("E0907"), args_[0].at, {"fix"});
+        if (diag_.has_errors()) return show(kWrongUse);
+        Program program;
+        std::vector<hir::Function> functions;
+        if (compile(*path, false, program, functions)) {
+            std::printf("%s has nothing to fix\n", path->text.c_str());
+            return show(kDone); // warnings
+        }
+        const std::optional<std::string> old = read_file(path->text);
+        if (!old) return show(kFailed);
+        const std::optional<std::string> fixed = verify::fix(path->text, *old, read_file);
+        if (!fixed) {
+            diag_.report(msg("E0912"), path->at, {path->text});
+            return show(kFailed);
+        }
+        if (const std::string problem = replace_file(path->text, *fixed); !problem.empty()) {
+            DiagnosticEngine only(sources_);
+            only.report(msg("E0905"), path->at, {path->text, problem});
+            std::fputs(only.render_terminal().c_str(), stderr);
+            return kFailed;
+        }
+        // No change adds or removes a line.
+        const SourceFile before(path->text, *old), after(path->text, *fixed);
+        for (std::uint32_t line = 1; line <= before.line_count(); ++line) {
+            const std::string was(before.line_text(line)), is(after.line_text(line));
+            if (was != is) std::printf("%s:%u\n- %s\n+ %s\n", path->text.c_str(), line, was.c_str(), is.c_str());
+        }
+        return kDone;
     }
 
     // Everything up to the program in small steps. False when there are errors.
@@ -223,8 +273,7 @@ private:
         if (!file) return false;
         program = analyze(sources_, *file, names_, diag_, read_file, needs_main);
         if (diag_.has_errors()) return false;
-        functions = hir::lower(program, sources_, names_);
-        hir::check_moves(program, names_, functions, diag_);
+        functions = verify::check_program(program, sources_, names_, diag_);
         return !diag_.has_errors();
     }
 
@@ -255,6 +304,10 @@ private:
         Program program;
         std::vector<hir::Function> functions;
         if (!compile(*path, true, program, functions)) return show(kFailed);
+        if (const std::string wrong = verify::hir_sanity(program, sources_, names_, functions); !wrong.empty()) {
+            diag_.report(msg("E0911"), path->at, {wrong});
+            return show(kFailed);
+        }
         show(kDone); // warnings
         const std::string code = emit_c(program, sources_, names_, functions);
         if (out.empty()) out = fs::path(path->text).stem().string();

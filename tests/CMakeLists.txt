@@ -20,6 +20,11 @@ target_link_libraries(test_hir PRIVATE gijk_hir)
 target_compile_definitions(test_hir PRIVATE GIJK_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 add_test(NAME hir COMMAND test_hir)
 
+add_executable(test_regions test_regions.cpp)
+target_link_libraries(test_regions PRIVATE gijk_verify)
+target_compile_definitions(test_regions PRIVATE GIJK_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+add_test(NAME regions COMMAND test_regions)
+
 add_executable(syntax_check syntax_check.cpp)
 target_link_libraries(syntax_check PRIVATE gijk_fmt)
 
@@ -29,6 +34,7 @@ if(Python3_FOUND)
   add_test(NAME compare_parsers COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/compare_parsers.py
                                         $<TARGET_FILE:syntax_check> 1000)
   add_test(NAME cli COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_cli.py $<TARGET_FILE:gijk>)
+  add_test(NAME rejected COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_rejected.py $<TARGET_FILE:gijk>)
   # Programs and the runtime, with every C compiler that is here. On a Mac, gcc is another name for clang.
   set(c_compilers clang gcc)
   if(APPLE OR WIN32)
@@ -39,6 +45,7 @@ if(Python3_FOUND)
     if(GIJK_TEST_${cc})
       add_test(NAME runtime_${cc} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_runtime.py ${cc})
       add_test(NAME programs_${cc} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_programs.py $<TARGET_FILE:gijk> ${cc})
+      add_test(NAME model_diff_${cc} COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/model_diff/model_diff.py $<TARGET_FILE:gijk> ${cc} --sample)
     endif()
   endforeach()
   add_test(NAME spec_parses COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/gijk_parse.py

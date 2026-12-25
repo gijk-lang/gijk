@@ -737,6 +737,9 @@ private:
                 if (known) {
                     const Want w{types_.arg(hint, i), {}};
                     items.push_back(expr(parts[i], &w));
+                } else if (is_open(hint)) { // it will be stored, so a text in it owns its memory
+                    const Want w{types_.new_var(VarKind::Any), {}};
+                    items.push_back(expr(parts[i], &w));
                 } else {
                     items.push_back(expr(parts[i]));
                 }
@@ -910,7 +913,7 @@ private:
         }
         case Tok::KwInout: {
             const TypeId t = expr(c);
-            if (t == type::Error || !changeable(c)) return type::Error;
+            if (t == type::Error || !content_changeable(c)) return type::Error;
             const NodeIdx p = peel(c);
             return types_.make(TypeKind::Inout, {base(ast().kind(p) == NodeKind::Index ? info(p).type : t)});
         }
@@ -1071,6 +1074,19 @@ private:
         }
         default: return false;
         }
+    }
+
+    // For code that changes what is in this place, and does not only give the place another value. `var v = view x` may
+    // look at something else later, but it never changes x.
+    bool content_changeable(NodeIdx n) {
+        n = peel(n);
+        const TypeId t = types_.shallow(info(n).type);
+        // `inout xs[1..]` lends a part of xs, so there it is xs that counts. No list holds views (rule 1).
+        const bool part = ast().kind(n) == NodeKind::Index;
+        if (part || (kind(t) != TypeKind::View && t != type::Str)) return changeable(n);
+        Diagnostic& d = diag_.report(msg("E0245"), at(n), {source(n)});
+        if (ast().kind(n) == NodeKind::Name && info(n).ref == RefKind::Local) d.note(0, cx_->fn->locals[info(n).index].at);
+        return false;
     }
 
     // Reports it when the code may not change this place.
@@ -1524,7 +1540,7 @@ private:
     void receiver(NodeIdx n, TypeId want, const std::string& fn_name) {
         const TypeId have = info(n).type;
         if (kind(want) == TypeKind::Inout && kind(have) != TypeKind::Inout) {
-            info(n).want = changeable(n) ? want : type::Error;
+            info(n).want = content_changeable(n) ? want : type::Error;
             types_.unify(base(have), base(want), at(n));
             return;
         }
@@ -1711,7 +1727,7 @@ private:
         const auto reads = [&] { info(self).want = is_text(owner) ? type::Str : types_.view(owner); };
         const auto changes = [&] {
             if (kind(t) == TypeKind::Inout) return;
-            info(self).want = changeable(self) ? types_.make(TypeKind::Inout, {owner}) : type::Error;
+            info(self).want = content_changeable(self) ? types_.make(TypeKind::Inout, {owner}) : type::Error;
         };
         const auto can_fail = [&](TypeId good) {
             for (std::uint32_t i = 0; i < program_.enums.size(); ++i)

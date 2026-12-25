@@ -183,8 +183,79 @@ Choices where the plan says nothing:
 | The message names the first line of a function in the circle, not the line of the call. | The call is not known without a cost in every call. |
 | Any other bad memory access still ends as before. | It would be a mistake in Gijk, and must not be hidden behind this message. |
 
+## Steps 3.1 and 3.2: Regions, views and exclusive access
+
+Both steps are one checker, `src/verify/region_checker.cpp`, because `check` in the model handles them together.
+
+**The model and its proof changed in two places.** The statement of the main theorem is still the same, word for word, and Lean
+accepts the whole proof without gaps or new axioms.
+
+1. **Loops: accepts more programs.** The model rejected a loop that gives a variable a new value and then gives it away, such as
+   `for ...: buf = [i]; eat(buf)`. Now a loop may lose a value or a view, as long as nobody uses it in a later round or after the
+   loop (`loopSt`). On 20,000 random programs the model accepts 48 more than before, and none that it accepted is rejected.
+   Rahmatulloh left this choice to Claude on 25 December 2026.
+2. **Values made from several others: new in the model.** `from a, b`, and a struct with parts from two parameters, were in the
+   checker but not in the proof. A value now has a list of regions in the model too (`join`, `mapRets`, `Stmt.both`), and it is
+   usable while all of them are there. With one region in the list, every rule is what it was: on 121,049 random programs without
+   the new shapes, the old and the new model give the same verdict every time. `proofs/Needed.lean` shows the rule at work.
+
+| Decision | Reason |
+| :--- | :--- |
+| A message code can have variants, such as `msg("E0304", "reset")`. | The plan has one code for each rule, but a rule can be broken in several ways that need different help. |
+| A value made from several others can have several regions. It is usable while all of them are there. | A struct can take parts from two parameters. Proved, see above. |
+| When a variable is in one region or another, depending on the path, it cannot be used after that. The same holds for a view of one variable or another. | The model says so. A view of a text in the program itself fits with every other view, so `var best = ""` works. |
+| A value ends just before its region ends or is reset, also when its variable lives longer. | Otherwise `drop` would read freed memory at the end of the block. |
+| **Differs from the plan.** Rule 2(d) says that an owned result in a caller's region always needs `from`. When exactly one parameter can give the result its memory, and it is passed by value, a missing `from` means that one: `fn person(name: String) -> Person`. | Everyday code stays free of a word about memory (plan section 2.2). There is only one possible answer, so gijk fills it in, and the model always sees it written. Rahmatulloh left this choice to Claude on 25 December 2026. |
+| The cost: `fn shout(s: String) -> String` that makes a new text gives a result that ends with `s`. When `s` is in a region, storing the result outside needs `.copy()`. | There is no way to say "in no region" in a signature. Code without regions does not notice, and all test programs still pass. See `tests/too_strict/new_text_from_a_function.gijk`. |
+| With several such parameters, or with one that is `inout`, `from` is still needed when the result holds one of them: `fn pick(a: String, b: String) -> String from a`. | The caller must be able to trust the signature. The error shows the line to write. |
+| Without `from`, a result that borrows from one of several parameters is an error only when it really does so. | `-> str` for a function that returns only fixed texts needs no `from`. |
+| A region is lent as `r: inout Region`. `r: Region` is E0306. | A region that moves would leave pointers to its old place. |
+| Two `inout Region` parameters may be the same region, and they do not count for rule 2(c). | As in the model. |
+| A plain value such as a number counts as "in no region", so `f(inout list_in_region, inout count)` is rejected. | Rule 2(c) without looking at types; the plan asks for that. See `tests/too_strict/`. |
+| `inout str`, and `T = str` for a general type `T`, are E0301. | They would store a view where the checker does not see it. |
+| A text in a tuple in a list is a `String`: `[("x", 1)]`. | Same rule as for a text in a list. |
+
+Closures do not exist yet, so "closure captures count" in rule 3 has no test. It must come together with closures.
+
+## Step 3.3: Cross-check against the proof
+
+| Decision | Reason |
+| :--- | :--- |
+| `tests/model_diff/` compares gijk with the model on programs that `proofs/Fuzz.lean` prints. ctest runs 150 of them; the 100,000 need Lean and are run by hand. | Lean is not on the CI machines, and the 100,000 take a few minutes. |
+| Half of the generated programs have one planted mistake, never two. | A second mistake would hide a hole. The first version of the generator missed two of six rules that I took out of a copy of gijk on purpose; this one finds all six. |
+| The generator leaves out what Gijk has no words for: a move out of an `inout` parameter, `x = x.pop()`, and "no region" as a region argument. | The model has them, but no Gijk program does. |
+| `src/verify/hir_sanity.cpp` checks everything once more just before C is written. When it finds something, gijk stops with E0911 and writes no C code. | A mistake in the compiler must not become a program that touches freed memory. |
+| `tests/too_strict/` holds safe programs that are rejected, `tests/unsound/` programs that were accepted by mistake. A test checks that both stay rejected with the error in their first line. | The first list shows what a later version could allow, the second must never shrink. |
+
+## Step 3.4: Check and fix
+
+| Decision | Reason |
+| :--- | :--- |
+| `gijk fix file.gijk` writes the file only when it passes every check afterwards. Otherwise nothing changes, and it shows the mistakes. | A half corrected file would be harder to understand than the old one. |
+| It makes only the changes that the plan lists, although other messages also know better code, such as a missing `pub`. Only the named file changes, not the files it imports. | Those are choices of the programmer. |
+| It moves a new value to another region only when that is the one region that lives long enough, or when the container is in no region. Making it in no region would always work too, so it does not count as a second choice. | "Only one choice" in the plan can be read in two ways. With the strict one, gijk could not correct the example of plan section 2.5. |
+| `inout` parameters are `restrict` in C, except `inout Region`. | Rule 3 promises that nothing else in the call reaches them. The same region may be lent twice. |
+| Messages of the memory rules say first what would go wrong, then which rule it breaks. E0302 for the example in plan section 2.5 keeps the words of the plan. | Step 3.4 of the plan. |
+| On Windows the tests run the sanitizer with `handle_segv=0`. | It would report a full stack before the runtime can. Uses of freed memory are reported as before. |
+| `gijk run --sanitize` on Windows needs the folder of the sanitizer DLL of clang in `PATH`. The tests find it themselves. | clang does not link the sanitizer into the program there. |
+
+### The first hole: a change through a view
+
+On 25 December 2026, before any release, the compiler accepted `var ys = xs` followed by `ys.append(...)`, where `xs` is a
+`view`. The caller could then read freed memory (`tests/unsound/change_through_view.gijk`). The mistake was in the checker of
+types, `src/sema/checker.cpp`: it asked if the variable was a `var`, and not if it only looks at something. The Lean model cannot
+see this, because it has no way to write a change through a view. Two places refuse it now: the checker of types (E0245), and
+`hir_sanity`, which looks for it once more just before C is written.
+
+When a copy is suggested for `let v = view xs[0]`, the new line is `let v = xs[0].copy()`: the copy is a value of its own, and
+can be given away.
+
 ## Later
 
+- The Lean model has no struct fields, maps, texts, `break` or early `return`; step 3.3 tests them only by hand. Rahmatulloh
+  agreed on 25 December 2026 to close this in two steps:
+  - Phase 4, before v0.1: thousands of random programs with these parts, run with the sanitizers. This is new in the plan.
+  - Phase 8, before v1.0: the Lean proof for the same parts. Step 8.3 of the plan has only closures and struct fields so far.
 - New in the plan, all as library functions of SPEC 3.5: input, numbers, time and random (step 4.4), files, lists, text and
   sets (4.5), `gijk test` (4.6), scripts and project tools (5.6), and debugging in VS Code (5.7). Step 4.4 also makes Windows
   use UTF-8 for the console, the arguments and file paths. The flagship replacement is now step 4.7.
@@ -193,8 +264,6 @@ Choices where the plan says nothing:
 - Colours in terminal output.
 - Warn about invisible characters that reorder text in comments and strings.
 - `README.md` still describes v8.2: `Handle<T, r>`, `! Async`, and "Zero-Cost C FFI". Update it to v9.1.
-- `CONTRIBUTING.md`: add the line from plan section 2.8 about the limit of 40 reserved words.
 - After 1.0: a Gijk library for building web pages, with no new grammar. Look at it again if browsers give WebAssembly direct
   access to the page. Until then the page stays in HTML and JavaScript, and Gijk does the heavy work through WebAssembly,
   from Phase 5.
-- Phase 3: run the test programs with the memory sanitizer (ASan) on Windows too. Today only Linux and macOS do.

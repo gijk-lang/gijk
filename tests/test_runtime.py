@@ -2,8 +2,10 @@
 """Compiles and runs the C tests of runtime/gijk_rt.h. Usage: test_runtime.py C-COMPILER"""
 import os, pathlib, re, shutil, subprocess, sys, tempfile
 
+import sanitizer
+
 CC, HERE = sys.argv[1], pathlib.Path(__file__).resolve().parent
-WINDOWS, MAC = os.name == "nt", sys.platform == "darwin"
+WINDOWS = os.name == "nt"
 TEST, BARE = HERE / "runtime_test.c", HERE / "runtime_bare.c"
 FLAGS = ["-Wall", "-Wextra", "-Werror", "-Wshadow"]
 SANITIZE = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
@@ -20,9 +22,9 @@ with tempfile.TemporaryDirectory() as d:
     if not standard: sys.exit(f"{CC} does not know C23")
     if "clang" not in run([CC, "--version"], d): FLAGS += ["-Wno-clobbered", "-Wno-psabi"] # setjmp in the test, and old gcc versions
     base = [CC, standard[0], *FLAGS]
-    for mode in (["-O0", "-g", *([] if WINDOWS else SANITIZE)], ["-O3"]):
+    for mode in (["-O0", "-g", *SANITIZE], ["-O3"]):
         run([*base, *mode, TEST, "-o", "test.exe", *([] if WINDOWS else ["-lm"])], d)
-        out = run([pathlib.Path(d) / "test.exe", TEST], d, env=dict(os.environ, ASAN_OPTIONS=f"detect_leaks={0 if MAC else 1}"))
+        out = run([pathlib.Path(d) / "test.exe", TEST], d, env=sanitizer.environment(CC))
         if out.strip() != "all checks passed": sys.exit(out)
         print("hosted", *mode[:1], "ok")
     run([*base, "-O2", "-ffreestanding", "-c", BARE, "-o", "bare.o"], d)
