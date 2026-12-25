@@ -175,10 +175,16 @@ Choices where the plan says nothing:
 | A struct shows as `Point.{ x: 1 }`, an enum as `Shape.Circle(r: 2.0)`, and texts inside other values with quotes. | It looks like the code that makes it. |
 | `inout` has no `restrict` in C. | The plan allows it only after Phase 3. |
 
+## After step 2.4: a full stack
+
+| Decision | Reason |
+| :--- | :--- |
+| The system notices a full stack, and the runtime turns its signal into a normal stop. Calls have no check of their own. | A check in every call made a small recursive test (`fib(38)`) 10 to 35 % slower with clang 18 and gcc 13 on a shared cloud machine. The signal costs nothing until it happens. |
+| The message names the first line of a function in the circle, not the line of the call. | The call is not known without a cost in every call. |
+| Any other bad memory access still ends as before. | It would be a mistake in Gijk, and must not be hidden behind this message. |
+
 ## Later
 
-- A function that calls itself without end uses up the stack, and the system then stops the program without a message from
-  Gijk. A handler or a check could say where.
 - Arguments of the command line, and input from the keyboard, for programs.
 - On Windows, set the console to UTF-8.
 

@@ -34,7 +34,8 @@ What works now. Updated after every step of the Gijk Master Plan v9.1.
   optionals, errors and generics. A bad index, an overflow, a division by zero and a conversion that does not fit stop the
   program with the Gijk file and line. `gijk build --emit-c` writes the C code.
 - `Error`: a general error type that takes in every other error, for `main` and scripts.
-- `tests/run/`: 50 programs with their output. Each one is compiled with clang and gcc, at `-O0` with sanitizers and at `-O3`.
+- A function that calls itself without end stops the program with a message and the line of a function in the circle.
+- `tests/run/`: 51 programs with their output. Each one is compiled with clang and gcc, at `-O0` with sanitizers and at `-O3`.
 - `docs/first-hour.md`: the first page for new users. The tests run its programs and compare what it shows.
 - `bench/parse.cpp`: measures lexing plus parsing of 100,000 generated lines on one core. Release builds took 30 to 52 ms
   (medians) on a shared cloud machine, an Intel Xeon at 2.3 GHz, with gcc 13 and clang 18 on 25 December 2026. The gate of
@@ -45,7 +46,8 @@ What works now. Updated after every step of the Gijk Master Plan v9.1.
 
 - **Memory safety.** The region checker is Phase 3. Until then, a view of a list that then grows, or a map that changes inside a
   `for` over it, can read memory that is gone. `gijk run --sanitize` finds many of these cases while the program runs.
-- A function that calls itself without end ends the program without a message from Gijk.
+- A full stack stops the program with a message, but Windows does not get the place, and gcc not always. When the system
+  gives a program a stack without a limit, there is no message.
 - Programs cannot read arguments or the keyboard yet.
 - On Windows, `fs.read_text` finds only files whose path has plain English letters.
 - `gijk fmt` does not split long lines.
