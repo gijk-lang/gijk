@@ -853,6 +853,20 @@ private:
             for (std::size_t i = 1; i < args.size(); ++i) out += ", " + value(args[i], true);
             return b == Builtin::ListGet ? helper(slice, "get") + '(' + out + ')' : type(slice) + "_swap(" + out + ", " + spot + ')';
         }
+        case Builtin::ListSort: case Builtin::ListReverse: case Builtin::ListFind: case Builtin::ListContains: case Builtin::ListJoin: {
+            const TypeId list_type = types_.kind(owner) == TypeKind::View || types_.kind(owner) == TypeKind::Inout ? types_.arg(owner) : owner;
+            const TypeId item = types_.arg(list_type), slice = types_.make(TypeKind::Slice, {item});
+            const std::string items = slice_of_ref(args[0]);
+            if (b == Builtin::ListReverse) return type(slice) + "_reverse(" + items + ')';
+            if (b == Builtin::ListSort) return helper(slice, "sort") + '(' + items + ", " + spot + ')';
+            if (b == Builtin::ListJoin) return helper(slice, "join") + '(' + items + ", " + value(args[1], true) + ", " + spot + ')';
+            return helper(slice, b == Builtin::ListFind ? "find" : "contains") + '(' + items + ", " + value(args[1], true) + ')';
+        }
+        case Builtin::SetInsert: return helper(owner, "add_item") + '(' + all_here;
+        case Builtin::SetRemove: return method("remove_item");
+        case Builtin::SetUnion: return helper(owner, "union") + '(' + all_here;
+        case Builtin::SetCommon: return helper(owner, "common") + '(' + all_here;
+        case Builtin::SetWithout: return helper(owner, "without") + '(' + all_here;
         case Builtin::MapInsert: return helper(owner, "insert") + '(' + all_here;
         case Builtin::MapTryInsert: return method("try_insert");
         case Builtin::MapGet: case Builtin::PoolGet: return method("get");
@@ -881,6 +895,12 @@ private:
             const std::string x = value(args[0]);
             return "(void *)" + member(is_pointer(self) ? follow(x) : x, text ? "data" : "items");
         }
+        case Builtin::TextFind: return helper(t, "of_place") + "(gijk_str_find(" + all + "))";
+        case Builtin::TextStartsWith: return "gijk_str_starts_with(" + all + ')';
+        case Builtin::TextEndsWith: return "gijk_str_ends_with(" + all + ')';
+        case Builtin::TextReplace: return "gijk_str_replace(" + all_here;
+        case Builtin::TextUpper: return "gijk_str_letters(" + all + ", true, " + spot + ')';
+        case Builtin::TextLower: return "gijk_str_letters(" + all + ", false, " + spot + ')';
         case Builtin::TextParse: return helper(types_.arg(t), "parse") + '(' + all_here;
         case Builtin::FloatFixed: return "gijk_fixed(" + all_here;
         case Builtin::Print: case Builtin::Format: case Builtin::Convert: return "";

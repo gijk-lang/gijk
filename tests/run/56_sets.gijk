@@ -1,0 +1,41 @@
+// A set holds every item once.
+fn shared(a: view Set<String>, b: view Set<String>) -> i64:
+    return i64(a.common(b).len)
+
+pub fn main():
+    var seen = Set<String>.new()
+    var twice = 0
+    for word in "the cat and the dog and the bird".split():
+        if not seen.insert(word.copy()):
+            twice += 1
+    print("{seen.len} words, {twice} came again")
+    print("{seen.contains("cat")} {seen.contains("fish")} {seen.remove("cat")} {seen.remove("cat")} {seen.contains("cat")}")
+
+    var animals = Set<String>.with_capacity(4)
+    for name in ["dog", "fish", "bird"]:
+        let _new = animals.insert(name.copy())
+    print("{shared(seen, animals)} {seen.union(animals).len} {seen.without(animals).len} {animals.without(seen)}")
+    let copy = animals.copy()
+    animals.clear()
+    print("{animals} {animals.len} {copy.len}")
+
+    var odd = Set<i64>.new()
+    for i in 0..1000:
+        let _new = odd.insert(i * 7 % 101 * 2 + 1)
+    var sum = 0
+    for n in odd:
+        sum += n
+    print("{odd.len} {sum}")
+    let empty = Set<i64>.new()
+    print("{empty.union(odd).len} {empty.common(odd).len} {odd.common(empty)} {odd.without(odd)}")
+
+    var lists = Map<String, Set<u8>>.new()
+    lists.insert("a", Set<u8>.new())
+    let inside = lists.get_mut("a")
+    if inside != none:
+        print("{inside.insert(5)} {inside.insert(5)}")
+    print("{lists}")
+
+    region r:
+        var short = Set<String>.new() using r
+        print("{short.insert("x".copy())} {short.insert("x".copy())} {short}")

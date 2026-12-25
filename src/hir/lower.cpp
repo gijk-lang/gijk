@@ -1179,7 +1179,7 @@ private:
             init(m, make(changes ? Op::Inout : Op::View, ref, s, place(over)), s);
             const auto names_of = ast().children(names);
             const BlockIdx b = block([&] {
-                for (std::size_t i = 0; i < 2; ++i) {
+                for (std::size_t i = 0; i < (program_.is_set(owner) ? 1 : 2); ++i) {
                     const std::uint32_t l = info(names_of[i]).index;
                     const ExprIdx p = make(i == 0 ? Op::MapKey : Op::MapValue, types_.arg(owner, i), s, follow(local(m, s), s),
                                            make(Op::Copy, type::Usize, s, local(k, s)));

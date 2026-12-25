@@ -1,0 +1,43 @@
+// Does one thing for each command on its command line, and says what came out.
+import std.fs
+import std.io
+import std.process
+
+fn does(words: view [String]) -> void ! Error:
+    let path = words[1].as_str()
+    match words[0].as_str():
+        "read":
+            print("{try fs.read_text(path)}")
+        "write":
+            try fs.write_text(path, words[2])
+        "append":
+            try fs.append_text(path, words[2])
+        "exists":
+            print("{fs.exists(path)}")
+        "remove":
+            try fs.remove(path)
+        "make":
+            try fs.make_dir(path)
+        "list":
+            print("{(try fs.list_dir(path)).join("|")}")
+        "glob":
+            print("{(try fs.glob(path)).join("|")}")
+        _:
+            return Error.{ message: "what is {words[0]}?" }
+
+pub fn main() -> void ! Error:
+    let words = process.args()
+    if words.len > 0:
+        does(words) catch |e|:
+            print("{e}")
+        return
+    // Without words: large and small letters of every line, and its sorted words.
+    while true:
+        let line = try io.read_line()
+        if line == none:
+            break
+        var parts = List<String>.new()
+        for word in line.split():
+            parts.append(word.copy())
+        parts.sort()
+        print("{line.upper()}\t{line.lower()}\t{parts.join(" ")}")

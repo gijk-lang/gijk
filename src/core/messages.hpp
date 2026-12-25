@@ -931,6 +931,15 @@ inline constexpr std::array kMessages{
         "use whole numbers, `bool` or `String` as keys",
     },
     CodeInfo{
+        "E0260",
+        Stage::FirstDay,
+        "a set cannot hold `$0`",
+        "the items of a set are looked up, and this type cannot be",
+        {},
+        "use whole numbers, `bool` or `String` as items, or a `List<$0>`",
+        "set",
+    },
+    CodeInfo{
         "E0261",
         Stage::FirstWeeks,
         "this value cannot be a constant",
@@ -1210,6 +1219,15 @@ inline constexpr std::array kMessages{
         "`[ ]` works on lists, arrays and texts",
         {},
         "check the value before the `[`",
+    },
+    CodeInfo{
+        "E0297",
+        Stage::FirstDay,
+        "a set has no order, so `[ ]` does not work on it",
+        "it has no first or second item",
+        {},
+        "ask with `contains()`, or go through all items with `for`",
+        "set",
     },
     CodeInfo{
         "E0298",

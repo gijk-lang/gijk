@@ -95,7 +95,7 @@ std::string Types::struct_name(TypeId t) {
     case TypeKind::Array: wish = "Array" + std::to_string(types_.data(t)); break;
     case TypeKind::Tuple: wish = "Tuple"; break;
     case TypeKind::List: wish = "List"; break;
-    case TypeKind::Map: wish = "Map"; break;
+    case TypeKind::Map: wish = program_.is_set(t) ? "Set" : "Map"; break;
     case TypeKind::Pool: wish = "Pool"; break;
     case TypeKind::Struct: wish = names_.text(program_.structs[types_.data(t)].name); break;
     default: wish = names_.text(program_.enums[types_.data(t)].name); break;
@@ -168,6 +168,8 @@ void Types::define(TypeId t) {
     const std::string name = struct_name(t);
     const std::vector<TypeId> args(types_.args(t).begin(), types_.args(t).end());
     use(t);
+    for (const TypeId a : args) // a typedef of a number, which has no form that can come before it
+        if (program_.is_plain_enum(a)) define(a);
     std::string& out_types = in_header_.contains(t) ? header_types_ : own_types_;
     if (program_.is_plain_enum(t)) {
         const EnumDecl& d = program_.enums[types_.data(t)];
@@ -195,7 +197,7 @@ void Types::define(TypeId t) {
         return;
     }
     case TypeKind::Map: {
-        const std::string all = name + ", " + type(args[0]) + ", " + type(args[1]);
+        const std::string all = name + ", " + type(args[0]) + ", " + (args[1] == type::Void ? "GijkNothing" : type(args[1]));
         out_types += "GIJK_MAP_TYPE(" + all + ")\n\n";
         entries_ += "GIJK_MAP_ENTRY(" + all + ")\n";
         const bool text = args[0] == type::String || args[0] == type::Str;
@@ -374,7 +376,7 @@ std::string Types::body(TypeId t, std::string_view what, const std::string& name
         if (k == TypeKind::Map) {
             std::string out;
             for (std::size_t i = 0; i < 2; ++i)
-                if (needs_drop(args[i])) out += "        " + drop(args[i], i == 0 ? "value->entries[i].key" : "value->entries[i].value") + '\n';
+                if (args[i] != type::Void && needs_drop(args[i])) out += "        " + drop(args[i], i == 0 ? "value->entries[i].key" : "value->entries[i].value") + '\n';
             return (out.empty() ? "" : each + " {\n" + out + "    }\n") + last;
         }
         if (k == TypeKind::Pool) {
@@ -445,7 +447,8 @@ std::string Types::body(TypeId t, std::string_view what, const std::string& name
             return "    " + self + " result = " + self + "_with_capacity(value->len, region, file, line);\n" + each + " result.items[i] = " +
                    copy(item, "value->items[i]", "region", here) + ";\n    result.len = value->len;\n    return result;\n";
         case TypeKind::Map: {
-            const std::string key = copy(args[0], "value->entries[i].key", "region", here), v = copy(args[1], "value->entries[i].value", "region", here);
+            const std::string key = copy(args[0], "value->entries[i].key", "region", here),
+                              v = args[1] == type::Void ? "(GijkNothing){}" : copy(args[1], "value->entries[i].value", "region", here);
             const std::string look = args[0] == type::String ? "gijk_as_str(&value->entries[i].key)" : "value->entries[i].key";
             return "    " + self + " result = " + self + "_with_capacity(value->len, region, file, line);\n" + each + "\n        if (!" + self + "_try_put(&result, " + key + ", " + look + ", " + v +
                    ")) gijk_trap_memory(file, line);\n    return result;\n";
@@ -527,6 +530,8 @@ std::string Types::body(TypeId t, std::string_view what, const std::string& name
                    show(item, "to", arrow + "items[i]", here, true) + "\n    }\n    " + text("]") + '\n';
         }
         case TypeKind::Map:
+            if (args[1] == type::Void)
+                return "    " + text("{") + '\n' + each + " {\n" + comma + "        " + show(args[0], "to", "value->entries[i].key", here, true) + "\n    }\n    " + text("}") + '\n';
             return "    " + text("{") + '\n' + each + " {\n" + comma + "        " + show(args[0], "to", "value->entries[i].key", here, true) + "\n        " +
                    text(": ") + "\n        " + show(args[1], "to", "value->entries[i].value", here, true) + "\n    }\n    " + text("}") + '\n';
         case TypeKind::Optional:
@@ -586,6 +591,37 @@ std::string Types::body(TypeId t, std::string_view what, const std::string& name
         if (k == TypeKind::Array) return "    return (" + slice + "){(" + declare(type(item), "*") + ")value->items, " + std::to_string(types_.data(t)) + "};\n";
         return "    return (" + slice + "){value->items, value->len};\n";
     }
+    if (what == "of_place") { // ?usize of a place, or SIZE_MAX when there is none
+        start(self, "size_t at)");
+        return "    return at == SIZE_MAX ? (" + self + "){} : (" + self + "){true, at};\n";
+    }
+    if (what == "sort") {
+        // The loop comes from the runtime, once for every type.
+        const std::string items = type(item);
+        signature.clear();
+        functions_ += "GIJK_SORT(" + name + "_items, " + items + ", " + (item == type::String ? "GIJK_LESS_STRING" : item == type::Str ? "GIJK_LESS_STR" : is_float(item) ? "GIJK_LESS_FLOAT" : "GIJK_LESS_NUMBER") + ")\n";
+        start("void", self + " value" + at);
+        return "    " + name + "_items(value.items, value.len, file, line);\n";
+    }
+    if (what == "find" && k == TypeKind::Slice) {
+        const TypeId place = optional(type::Usize);
+        const bool text = item == type::String || item == type::Str;
+        start(type(place), self + " value, " + (text ? "GijkStr look)" : declare(type(item), "look)")));
+        const std::string same = item == type::String ? "GIJK_SAME_STRING(&value.items[i], look)" : text ? "GIJK_SAME_STR(&value.items[i], look)" :
+                                 types_.kind(item) == TypeKind::Handle ? "gijk_handle_equal(value.items[i], look)" : "value.items[i] == look";
+        return "    for (size_t i = 0; i < value.len; ++i)\n        if (" + same + ") return " + some(type::Usize, "i") + ";\n    return " + none(type::Usize) + ";\n";
+    }
+    if (what == "contains" && k == TypeKind::Slice) {
+        const bool text = item == type::String || item == type::Str;
+        start("bool", self + " value, " + (text ? "GijkStr look)" : declare(type(item), "look)")));
+        return "    return " + helper(t, "find") + "(value, look).has;\n";
+    }
+    if (what == "join") {
+        start("GijkString", self + " value, GijkStr between" + at);
+        const std::string piece = item == type::String ? "gijk_as_str(&value.items[i])" : "value.items[i]";
+        return "    GijkString out = gijk_string_new(nullptr);\n    for (size_t i = 0; i < value.len; ++i) {\n        if (i > 0) gijk_string_push(&out, between, file, line);\n"
+               "        gijk_string_push(&out, " + piece + ", file, line);\n    }\n    return out;\n";
+    }
     if (what == "get" && k == TypeKind::Slice) {
         const TypeId v = types_.view(item);
         start(type(optional(v)), self + " value, size_t i)");
@@ -629,6 +665,30 @@ std::string Types::body(TypeId t, std::string_view what, const std::string& name
         const std::string look = text ? "GijkStr look" : declare(type(key), "look"), looked = text ? "gijk_as_str(&key)" : "key";
         const std::string find = "    const size_t i = " + self + "_find(value, ";
         const std::string entry = "value->entries[i]";
+        if (what == "add_item") {
+            start("bool", self + " *value, " + declare(type(key), "key") + at);
+            const std::string end = needs_drop(key) ? "        " + drop(key, "key") + '\n' : "";
+            return find + looked + ");\n    if (i != SIZE_MAX) {\n" + end + "        return false;\n    }\n    if (!" + self + "_try_put(value, key, " + looked +
+                   ", (GijkNothing){})) gijk_trap_memory(file, line);\n    return true;\n";
+        }
+        if (what == "remove_item") {
+            start("bool", self + " *value, " + look + ')');
+            const std::string take = needs_drop(key) ? "    " + self + "_Entry old = " + self + "_take(value, i);\n    " + drop(key, "old.key") + '\n' : "    " + self + "_take(value, i);\n";
+            return find + "look);\n    if (i == SIZE_MAX) return false;\n" + take + "    return true;\n";
+        }
+        if (what == "union" || what == "common" || what == "without") {
+            start(self, "const " + self + " *value, const " + self + " *other" + at);
+            const std::string put = "if (!" + self + "_try_put(&out, " + copy(key, "from->entries[i].key", "nullptr", here) + ", KEY, (GijkNothing){})) gijk_trap_memory(file, line);\n";
+            const std::string from_key = text ? "gijk_as_str(&from->entries[i].key)" : "from->entries[i].key";
+            std::string with_key = put;
+            with_key.replace(with_key.find("KEY"), 3, from_key);
+            const auto loop = [&](const std::string& test) {
+                return "    for (size_t i = 0; i < from->len; ++i)\n        " + (test.empty() ? "" : "if (" + self + "_find(" + test + ' ') + with_key;
+            };
+            std::string out = "    const " + self + " *from = value;\n    " + self + " out = " + (what == "union" ? copy(t, "*value", "nullptr", here) : self + "_new(nullptr)") + ";\n";
+            if (what == "union") return out + "    from = other;\n" + loop("&out, " + from_key + ") == SIZE_MAX)") + "    return out;\n";
+            return out + loop("other, " + from_key + (what == "common" ? ") != SIZE_MAX)" : ") == SIZE_MAX)")) + "    return out;\n";
+        }
         if (what == "insert" || what == "try_insert") {
             const bool tries = what == "try_insert";
             const TypeId old = optional(v), result = tries ? types_.make(TypeKind::Result, {old, alloc_error}) : old;

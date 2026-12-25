@@ -842,9 +842,9 @@ private:
             v.in = region_operand(e.a);
             if (e.a != kNone) v.made = i;
             return v;
-        case Builtin::ListAppend: case Builtin::ListTryAppend: case Builtin::MapInsert: case Builtin::MapTryInsert: case Builtin::PoolInsert:
+        case Builtin::ListAppend: case Builtin::ListTryAppend: case Builtin::MapInsert: case Builtin::MapTryInsert: case Builtin::PoolInsert: case Builtin::SetInsert:
             for (std::size_t n = 1; n < args.size(); ++n) store(all[n], args[n], self.owns, place_span(f_.exprs[args[0]]));
-            v.in = regions_of(self.owns); // the old value of a key
+            if (b != Builtin::SetInsert) v.in = regions_of(self.owns); // the old value of a key
             break;
         //   | _, S, .pop x y => match look S.s y with
         //     | some a => if x ≠ y then some (setVar (setVar S y a) x a) else none

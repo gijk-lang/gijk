@@ -162,7 +162,7 @@ void hover_and_definition() {
     CHECK_SAME(at(17, 9), "Kind.Small~~Not large. @ /p/shapes.gijk 14:4-14:9");
     CHECK_SAME(at(18, 8), "Kind.Big(size: i64) @ /p/shapes.gijk 15:4-15:7");
     CHECK_SAME(at(18, 14), "let size: i64 @ /p/main.gijk 18:12-18:16");
-    CHECK_SAME(at(19, 20), "fn read_text(path: str) -> String ! FileError"); // the library has no file to go to
+    CHECK_SAME(at(19, 20), "fn read_text(path: str) -> String ! FileError~~The text of a whole file."); // the library has no file to go to
     CHECK_SAME(at(22, 16), "List");
     CHECK_SAME(at(22, 21), "String");
     CHECK_SAME(at(24, 8), "let maybe: ?i64 @ /p/main.gijk 24:8-24:13");
