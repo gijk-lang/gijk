@@ -1,0 +1,11 @@
+enum E { One }
+struct P { x: i32
+    y: i32 }
+fn f() { if a { b() } else if c { d() } else { e() } }
+fn g() {
+    while x { y() } z()
+    match x {
+        A -> 1
+        B { two() }
+    }
+}

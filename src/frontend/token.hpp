@@ -38,12 +38,14 @@ enum class Tok : std::uint8_t {
     FieldsEnd,   // the "}" that closes ".{"
     TypeArgs,    // "<" with no space before it
     Less,        // "<" with a space before it
-    Greater,     // always one ">"; two that touch are a shift
+    Greater,     // always one ">"; two that touch are ">>"
     At, Dot, Comma, Colon, Semicolon, Arrow, Question, Bang, Tilde,
 
     // A line that ends with one of these goes on in the next line.
     Plus, Minus, Star, Slash, Percent, PlusWrap, MinusWrap, StarWrap,
-    ShiftLeft, Amp, Pipe, Caret, EqualEqual, BangEqual, LessEqual, GreaterEqual, QuestionQuestion, DotDot,
+    ShiftLeft,
+    ShiftRight, // only in the syntax tree: the lexer gives two Greater
+    Amp, Pipe, Caret, EqualEqual, BangEqual, LessEqual, GreaterEqual, QuestionQuestion, DotDot,
     // Assignments, from "=" to the end.
     Equal, PlusEqual, MinusEqual, StarEqual, SlashEqual, PercentEqual, PlusWrapEqual, MinusWrapEqual, StarWrapEqual,
     ShiftLeftEqual, ShiftRightEqual, AmpEqual, PipeEqual, CaretEqual,

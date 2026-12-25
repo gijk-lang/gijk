@@ -1,0 +1,11 @@
+pub contract Eq<T>:
+    fn eq(self: view T, other: view T) -> bool
+
+pub contract Hash<T>:
+    fn hash(self: view T, h: inout Hasher)
+
+pub contract Ord<T>:
+    fn cmp(self: view T, other: view T) -> Ordering
+
+pub contract Drop<T>:
+    fn drop(self: inout T)

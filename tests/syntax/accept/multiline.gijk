@@ -1,0 +1,23 @@
+fn f():
+    let a = Order.{
+        id: 1,
+        items: [
+            1,
+            2,
+        ],
+    }
+    let total = xs
+        .filter(|x| x > 0)
+        // only the positive ones
+        .map(|x| x * 2)
+        .sum()
+    let b = a +
+        c
+    g(
+        a,
+        |x| {
+            let y = x
+
+            y
+        },
+    )

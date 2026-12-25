@@ -1,13 +1,18 @@
-foreach(name arena interner source diag messages lexer)
+foreach(name arena interner source diag messages lexer parser)
   add_executable(test_${name} test_${name}.cpp)
   target_link_libraries(test_${name} PRIVATE gijk_frontend)
   target_compile_definitions(test_${name} PRIVATE GIJK_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   add_test(NAME ${name} COMMAND test_${name})
 endforeach()
 
+add_executable(syntax_check syntax_check.cpp)
+target_link_libraries(syntax_check PRIVATE gijk_frontend)
+
 # SPEC.md must stay readable by the reference parser.
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)
+  add_test(NAME compare_parsers COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/compare_parsers.py
+                                        $<TARGET_FILE:syntax_check> 1000)
   add_test(NAME spec_parses COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/gijk_parse.py
                                     --md ${CMAKE_SOURCE_DIR}/SPEC.md)
 endif()

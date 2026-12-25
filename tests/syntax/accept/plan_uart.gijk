@@ -1,0 +1,15 @@
+import std.hw
+
+let UART: usize = 0x0900_0000
+
+@baremetal
+fn put(c: u8):
+    while hw.read32(UART + 0x18) & 0x20 != 0:
+        hw.pause()
+    hw.write32(UART, u32(c))
+
+@baremetal
+@interrupt
+fn on_timer():
+    hw.end_of_interrupt()
+    put(46)

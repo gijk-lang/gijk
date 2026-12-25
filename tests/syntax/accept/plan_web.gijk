@@ -1,0 +1,16 @@
+import std.http
+
+struct Health:
+    ok: bool
+    version: String
+
+fn handle(req: view http.Request) -> http.Response:
+    return match req.path:
+        "/health" -> http.json(Health.{ ok: true, version: "1.0" })
+        "/hello" -> http.text("Hello, {req.query("name") ?? "world"}")
+        _ -> http.not_found()
+
+pub fn main() -> void ! Error:
+    let server = try http.listen(":8080")
+    parallel for conn in server.connections():
+        conn.serve(handle)
