@@ -10,7 +10,7 @@ namespace {
 constexpr std::array kBuiltins = std::to_array<std::string_view>({
     "print", "format", "convert", "new", "with_capacity", "len", "clear", "copy", "append", "try_append", "pop", "get",
     "swap", "insert", "try_insert", "get", "get_mut", "add", "remove", "contains", "lines", "split", "trim", "contains",
-    "as_str", "push", "try_push", "insert", "get", "get_mut", "remove", "reset", "read_file_into"});
+    "as_str", "push", "try_push", "insert", "get", "get_mut", "remove", "reset", "rawptr", "null", "is_null", "copy_bytes", "text", "read_file_into"});
 static_assert(kBuiltins.size() == static_cast<std::size_t>(Builtin::ReadFile) + 1);
 
 class Dumper {

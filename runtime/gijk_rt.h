@@ -75,15 +75,24 @@ typedef struct GijkStr {
 
 // ---- Stopping the program ----
 
+// The header of every library that gijk makes has the same lines.
+#ifndef GIJK_TRAP_HOOK
+#define GIJK_TRAP_HOOK
 typedef struct GijkTrap {
     const char *message;
     const char *file; // null when the place is not known
     uint32_t line;
 } GijkTrap;
-
-// A C host can set its own hook, for example to write a log. The program stops when the hook returns.
 typedef void (*GijkTrapHook)(const GijkTrap *trap);
+#endif
+
+// A C host can set its own hook with gijk_set_trap_hook, for example to write a log. The program stops when the hook
+// returns. Several libraries in one program share the hook, except as DLLs on Windows.
+#ifdef _WIN32
 GIJK_SHARED GijkTrapHook gijk_trap_hook = nullptr;
+#else
+[[gnu::weak, gnu::visibility("default")]] GijkTrapHook gijk_trap_hook = nullptr;
+#endif
 
 [[noreturn]] GIJK_COLD void gijk_trap(const char *message, const char *file, uint32_t line) {
     const GijkTrap trap = {message, file, line};
@@ -539,6 +548,7 @@ typedef struct GijkString {
 
 #define GIJK_STRING(literal) ((GijkString){(char *)(literal), sizeof(literal) - 1, 0, nullptr})
 
+GIJK_FN bool gijk_is_null(const void *p) { return p == nullptr; }
 GIJK_FN GijkStr gijk_as_str(const GijkString *s) { return (GijkStr){s->data, s->len}; }
 GIJK_FN GijkString gijk_string_new(GijkRegion *region) { return (GijkString){nullptr, 0, 0, region}; }
 GIJK_FN bool gijk_string_try_reserve(GijkString *s, size_t needed) {
@@ -713,23 +723,38 @@ GIJK_FN bool gijk_next_piece(GijkPieces *p, GijkStr *piece) {
 
 // SipHash-1-3 with a secret key, so that nobody can choose keys that all land in the same place.
 GIJK_SHARED uint64_t gijk_hash_key[2] = {0, 0};
-GIJK_SHARED bool gijk_hash_ready = false;
+GIJK_SHARED uint32_t gijk_hash_state = 0; // 1: one thread is choosing the key, 2: it is ready
 
-// Runs before the first map gets an item. A host without an operating system sets the key itself.
-GIJK_FN void gijk_hash_prepare(void) {
-    if (gijk_hash_ready) return;
-    gijk_hash_ready = true;
 #if __STDC_HOSTED__
+// Random bytes of the system. False when it has none.
+GIJK_FN bool gijk_system_random(uint64_t out[2]) {
 #if defined(__linux__) || defined(__APPLE__)
-    if (getentropy(gijk_hash_key, sizeof gijk_hash_key) == 0) return;
+    return getentropy(out, 2 * sizeof *out) == 0;
 #elif defined(_WIN32)
     unsigned int parts[4];
-    bool fine = true;
-    for (int i = 0; i < 4; ++i) fine = rand_s(&parts[i]) == 0 && fine;
-    __builtin_memcpy(gijk_hash_key, parts, sizeof parts);
-    if (fine) return;
+    for (int i = 0; i < 4; ++i)
+        if (rand_s(&parts[i]) != 0) return false;
+    __builtin_memcpy(out, parts, sizeof parts);
+    return true;
+#else
+    (void)out;
+    return false;
 #endif
-    gijk_hash_key[0] ^= (uint64_t)(uintptr_t)&gijk_hash_ready; // the best that is left
+}
+#endif
+
+// Runs before the first map gets an item. A host without an operating system sets the key itself. The threads of a
+// C program may use a library at the same time, so only one of them chooses the key and the others wait for it.
+GIJK_FN void gijk_hash_prepare(void) {
+#if __STDC_HOSTED__
+    if (__atomic_load_n(&gijk_hash_state, __ATOMIC_ACQUIRE) == 2) return;
+    uint32_t expected = 0;
+    if (__atomic_compare_exchange_n(&gijk_hash_state, &expected, 1, false, __ATOMIC_ACQUIRE, __ATOMIC_ACQUIRE)) {
+        if (!gijk_system_random(gijk_hash_key)) gijk_hash_key[0] ^= (uint64_t)(uintptr_t)&gijk_hash_state; // the best that is left
+        __atomic_store_n(&gijk_hash_state, 2, __ATOMIC_RELEASE);
+        return;
+    }
+    while (__atomic_load_n(&gijk_hash_state, __ATOMIC_ACQUIRE) != 2) {}
 #endif
 }
 
@@ -965,6 +990,92 @@ GIJK_FN bool gijk_handle_equal(GijkHandle a, GijkHandle b) { return a.index == b
         if (p->capacity != 0) gijk_release(p->region, p->slots, p->capacity * sizeof(NAME##_Slot), alignof(NAME##_Slot)); \
         *p = NAME##_new(p->region);                                                                                    \
     }
+
+// ---- The boundary to C ----
+
+// In a library only the functions for C can be seen from outside. A DLL lists them one by one.
+#if defined(_WIN32) && defined(GIJK_DLL)
+#define GIJK_EXPORT __declspec(dllexport)
+#elif defined(_WIN32)
+#define GIJK_EXPORT
+#else
+#define GIJK_EXPORT [[gnu::visibility("default")]]
+#endif
+
+// C broke a rule of `function`: "`function` got " + what + name + rest.
+[[noreturn]] GIJK_COLD void gijk_trap_call(const char *function, const char *what, const char *name, const char *rest, const char *file, uint32_t line) {
+    GijkMessage m = {0};
+    const char *const parts[] = {"`", function, "` got ", what, "`", name, "`", rest};
+    for (size_t i = 0; i < sizeof parts / sizeof *parts; ++i) gijk_message_add(&m, parts[i]);
+    gijk_trap(m.text, file, line);
+}
+// A null pointer is fine only for 0 items. The address must suit the type, and the items must fit in memory.
+GIJK_FN void gijk_check_array(const void *items, size_t len, size_t size, size_t align, const char *function, const char *name, const char *file, uint32_t line) {
+    if (items == nullptr && len != 0) gijk_trap_call(function, "a null pointer for ", name, "", file, line);
+    if (((uintptr_t)items & (align - 1)) != 0) gijk_trap_call(function, "an address for ", name, " that does not suit its type", file, line);
+    if (len > PTRDIFF_MAX / size) gijk_trap_call(function, "more items for ", name, " than fit in memory", file, line);
+}
+GIJK_FN void gijk_check_pointer(const void *p, size_t align, const char *function, const char *name, const char *file, uint32_t line) {
+    gijk_check_array(p, 1, 1, align, function, name, file, line);
+}
+GIJK_FN void gijk_check_valid(bool fine, const char *function, const char *name, const char *file, uint32_t line) {
+    if (!fine) gijk_trap_call(function, "a value for ", name, " that its type does not have", file, line);
+}
+// The function changes `a`, so nothing else may look at that memory.
+GIJK_FN void gijk_check_apart(const void *a, size_t a_size, const void *b, size_t b_size, const char *function, const char *name, const char *rest,
+                              const char *file, uint32_t line) {
+    const uintptr_t from_a = (uintptr_t)a, from_b = (uintptr_t)b;
+    if (a_size == 0 || b_size == 0) return;
+    if (from_a < from_b ? a_size <= from_b - from_a : b_size <= from_a - from_b) return;
+    gijk_trap_call(function, "the same memory for ", name, rest, file, line);
+}
+GIJK_FN GijkStr gijk_text_from_c(const char *data, size_t len, const char *function, const char *name, const char *file, uint32_t line) {
+    gijk_check_array(data, len, 1, 1, function, name, file, line);
+    const GijkStr text = {data, len};
+    if (!gijk_is_utf8(text)) gijk_trap_call(function, "bytes for ", name, " that are not UTF-8", file, line);
+    return text;
+}
+// A text for a C function, with a zero byte at its end. Long ones go to new memory, which the caller gives back.
+GIJK_FN char *gijk_text_for_c(GijkStr text, char *small, size_t size, const char *function, const char *file, uint32_t line) {
+    char *out = small;
+    if (text.len != 0 && __builtin_memchr(text.data, 0, text.len) != nullptr) {
+        GijkMessage m = {0};
+        gijk_message_add(&m, "`");
+        gijk_message_add(&m, function);
+        gijk_message_add(&m, "` got a text with a zero byte inside, and C would only see the part before it");
+        gijk_trap(m.text, file, line);
+    }
+    if (text.len >= size) out = gijk_heap_allocate(text.len + 1, 1);
+    if (out == nullptr) gijk_trap_memory(file, line);
+    gijk_copy_bytes(out, text.data, text.len);
+    out[text.len] = 0;
+    return out;
+}
+// C code can leave any byte in a bool.
+GIJK_FN bool gijk_is_bool(const bool *b) { return *(const unsigned char *)b <= 1; }
+
+GIJK_FN uint64_t gijk_handle_to_c(GijkHandle h) { return (uint64_t)h.generation << 32 | h.index; }
+GIJK_FN GijkHandle gijk_handle_from_c(uint64_t h) { return (GijkHandle){(uint32_t)h, (uint32_t)(h >> 32)}; }
+
+// New memory for the C code, with these bytes and a zero byte after them. Its size stands in front of it.
+GIJK_FN void *gijk_give(const void *data, size_t size, const char *file, uint32_t line) {
+    const size_t before = alignof(max_align_t);
+    size_t whole;
+    if (__builtin_add_overflow(size, before + 1, &whole)) gijk_trap_memory(file, line);
+    unsigned char *memory = gijk_heap_allocate(whole, before);
+    if (memory == nullptr) gijk_trap_memory(file, line);
+    __builtin_memcpy(memory, &whole, sizeof whole);
+    gijk_copy_bytes(memory + before, data, size);
+    memory[before + size] = 0;
+    return memory + before;
+}
+GIJK_FN void gijk_take_back(void *given) {
+    if (given == nullptr) return;
+    unsigned char *memory = (unsigned char *)given - alignof(max_align_t);
+    size_t whole;
+    __builtin_memcpy(&whole, memory, sizeof whole);
+    gijk_heap.release(memory, whole, alignof(max_align_t));
+}
 
 // ---- Writing values as text ----
 

@@ -1476,6 +1476,182 @@ inline constexpr std::array kMessages{
         "write the name of a parameter after `from`",
     },
 
+    // ---- The boundary to C ----
+    // $0 the type or name, $1 why, $2 what to write instead
+    CodeInfo{
+        "E0330",
+        Stage::WhenNeeded,
+        "`$0` has no form in C, so C code cannot call this function",
+        "$1",
+        {"C code can call it because of this"},
+        "$2",
+    },
+    CodeInfo{
+        "E0331",
+        Stage::WhenNeeded,
+        "a function with `@export_c` is for others, so it must be `pub`",
+        "`$0` is not `pub`",
+        {},
+        "write `pub` in front of `fn`",
+    },
+    CodeInfo{
+        "E0332",
+        Stage::WhenNeeded,
+        "`$0` works for many types, but a C function has exactly one",
+        "it has type parameters",
+        {},
+        "write a function with fixed types that calls it, and put `@export_c` on that one",
+    },
+    CodeInfo{
+        "E0333",
+        Stage::WhenNeeded,
+        "C or its library already uses the name `$0`",
+        "a program with both would call the wrong one",
+        {},
+        "choose another name, such as `$1`",
+    },
+    CodeInfo{
+        "E0334",
+        Stage::WhenNeeded,
+        "C code would see two functions with the name `$0`",
+        "C has no modules, so the names of all exports must differ",
+        {"the other one is here"},
+        "give one of them another name",
+    },
+    // $0 the attribute
+    CodeInfo{
+        "E0335",
+        Stage::WhenNeeded,
+        "`$0` belongs in front of a function",
+        "it does not fit here",
+        {},
+        "put it on a function outside of a struct",
+    },
+    CodeInfo{
+        "E0335",
+        Stage::WhenNeeded,
+        "`$0` is here twice",
+        "this one says nothing new",
+        {},
+        "remove one of them",
+        "twice",
+    },
+    CodeInfo{
+        "E0335",
+        Stage::WhenNeeded,
+        "`$0` takes no values",
+        "there is nothing to choose",
+        {},
+        "write only `$0`",
+        "values",
+    },
+    CodeInfo{
+        "E0335",
+        Stage::WhenNeeded,
+        "`$0` belongs in front of `extern \"C\":`",
+        "it does not fit here",
+        {},
+        "write `extern \"C\":` below it, and then the functions that you use",
+        "extern",
+    },
+    CodeInfo{
+        "E0336",
+        Stage::WhenNeeded,
+        "`@c_import` needs the name of one C header",
+        "a text such as \"zlib.h\" belongs in the `( )`",
+        {},
+        "write `@c_import(\"zlib.h\")`, with one line for each header",
+    },
+    CodeInfo{
+        "E0337",
+        Stage::WhenNeeded,
+        "`extern` needs a C header that declares these functions",
+        "gijk compares every line with the header",
+        {},
+        "write `@c_import(\"name.h\")` on the line above",
+    },
+    // $0 what stands there
+    CodeInfo{
+        "E0337",
+        Stage::WhenNeeded,
+        "gijk can only call C, and not $0",
+        "this must be \"C\"",
+        {},
+        "write `extern \"C\":`",
+        "abi",
+    },
+    // $0 the header, $1 what clang says
+    CodeInfo{
+        "E0338",
+        Stage::WhenNeeded,
+        "the C header `$0` cannot be read",
+        "$1",
+        {},
+        "check the name, install the library with its headers, or add their folder with `-I folder`",
+    },
+    // $0 the name, $1 the header, $2 why
+    CodeInfo{
+        "E0339",
+        Stage::WhenNeeded,
+        "`$1` has no function `$0`",
+        "this name is not in the header",
+        {},
+        "look for the right name in the header, or in the pages about the library",
+    },
+    CodeInfo{
+        "E0339",
+        Stage::WhenNeeded,
+        "Gijk cannot use `$0` from `$1`",
+        "$2",
+        {},
+        "write a small C function around it, and declare that one in a header of your own",
+        "problem",
+    },
+    // $0 the name, $1 the header, $2 the right line
+    CodeInfo{
+        "E0340",
+        Stage::WhenNeeded,
+        "`$0` has other types in `$1`",
+        "this line must say the same as the header",
+        {},
+        "write `$2`",
+    },
+    CodeInfo{
+        "E0341",
+        Stage::WhenNeeded,
+        "`$0` is in `$1`, but not in the `extern` block of this file",
+        "only the functions of the block can be called",
+        {},
+        "add this line to the block: `$2`",
+    },
+    // $0 the C function, or what is done with an address
+    CodeInfo{
+        "E0342",
+        Stage::WhenNeeded,
+        "only a function with `@trusted` may $0",
+        "gijk cannot check what happens there",
+        {"this function is not `@trusted`"},
+        "write `@trusted` above `fn`, with a comment that says why it is safe",
+    },
+    // $0 the type
+    CodeInfo{
+        "E0343",
+        Stage::WhenNeeded,
+        "C cannot use the memory of `$0`",
+        "C has nothing like this type",
+        {},
+        "use numbers, texts, structs of numbers, or lists of these",
+    },
+    CodeInfo{
+        "E0343",
+        Stage::WhenNeeded,
+        "an address needs `view` or `inout`",
+        "it does not say if C may change it",
+        {},
+        "write `rawptr(inout x)` when C may change it, and `rawptr(view xs)` when it only reads",
+        "mark",
+    },
+
     // ---- Values that move ----
     // $0 the name, $1 its type
     CodeInfo{
@@ -1597,6 +1773,15 @@ inline constexpr std::array kMessages{
         {},
         "if they name a mistake in the C code, that is a mistake in gijk; please report it with this file",
     },
+    CodeInfo{
+        "E0909",
+        Stage::WhenNeeded,
+        "`$0` could not make a program from the C code of gijk",
+        "its messages are above",
+        {},
+        "if a name is `undefined`, add its C library, such as `-lz` for zlib: `-lname`, and `-Lfolder` for its place",
+        "library",
+    },
     // $0 the option
     CodeInfo{
         "E0910",
@@ -1614,6 +1799,33 @@ inline constexpr std::array kMessages{
         "the program was not made: $0",
         {},
         "this is a mistake in gijk, not in your code; please report it with this file",
+    },
+    // $0 the file
+    CodeInfo{
+        "E0913",
+        Stage::WhenNeeded,
+        "`$0` has no function for C, so a library would be empty",
+        "no function in it or in its imports has `@export_c`",
+        {},
+        "put `@export_c` on the line above each `pub fn` that C code should call",
+    },
+    // $0 the names that were tried
+    CodeInfo{
+        "E0914",
+        Stage::WhenNeeded,
+        "no program that makes static libraries was found",
+        "gijk looked for $0",
+        {},
+        "it comes with the C compiler: on Ubuntu, install it with `sudo apt install binutils`",
+    },
+    // $0 the file that would be lost
+    CodeInfo{
+        "E0915",
+        Stage::FirstDay,
+        "`$0` is there already, and gijk did not make it",
+        "it would be lost, so nothing was changed",
+        {},
+        "choose another name with `-o`, or move that file away",
     },
     // $0 the file
     CodeInfo{

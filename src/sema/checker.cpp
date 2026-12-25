@@ -1,5 +1,6 @@
 #include "sema/checker.hpp"
 
+#include "sema/exports.hpp"
 #include "sema/literals.hpp"
 
 #include <algorithm>
@@ -56,7 +57,7 @@ private:
         bool returns_value = false;
     };
 
-    enum class Later : std::uint8_t { Range, NegativeRange, Signed, Integer, Show, Copy, Known, MapKey };
+    enum class Later : std::uint8_t { Range, NegativeRange, Signed, Integer, Show, Copy, Known, MapKey, Memory };
     struct Check {
         Later what;
         std::uint32_t module;
@@ -974,16 +975,10 @@ private:
             if (is_bit_operator(op)) later(Later::Integer, n, a);
             return compares ? type::Bool : a;
         }
-        if (equality && (a == type::Bool || kind(a) == TypeKind::Handle || is_plain_enum(a))) return type::Bool;
+        if (equality && (a == type::Bool || kind(a) == TypeKind::Handle || program_.is_plain_enum(a))) return type::Bool;
         if (equality) diag_.report(msg("E0283"), at(n), {name(a)});
         else diag_.report(msg("E0230"), at(n), {std::string(operator_text(op)), name(a)});
         return compares ? type::Bool : type::Error;
-    }
-
-    bool is_plain_enum(TypeId t) const {
-        if (kind(t) != TypeKind::Enum) return false;
-        const auto& cases = program_.enums[types_.data(types_.shallow(t))].cases;
-        return std::all_of(cases.begin(), cases.end(), [](const EnumCase& c) { return c.fields.empty(); });
     }
 
     TypeId coalesce(NodeIdx n, TypeId hint) {
@@ -1224,6 +1219,8 @@ private:
             return split("len insert() get() get_mut() add() remove() contains() clear() copy() try_insert()");
         case TypeKind::Pool: return split("len insert() get() get_mut() remove() clear() copy()");
         case TypeKind::Region: return split("reset()");
+        case TypeKind::Raw: return split("is_null() text() copy_bytes()");
+        case TypeKind::CStr: return split("is_null() text()");
         case TypeKind::Struct: {
             std::vector<std::string> out;
             const StructDecl& s = program_.structs[types_.data(types_.shallow(t))];
@@ -1441,6 +1438,7 @@ private:
                          std::span<const NodeIdx> args, NodeIdx self) {
         FnDecl& f = program_.functions[index];
         f.was_called = true;
+        if (f.header != kNoIndex) only_trusted(n, "call `" + text(f.name) + "`, a C function");
         const std::string fn_name = text(f.name);
         const Ast& home = program_.modules[f.module].ast;
         std::vector<TypeId> with = std::move(owner_args);
@@ -1493,6 +1491,12 @@ private:
                 continue;
             }
             const NodeIdx t = home.child(p.node, 1);
+            if (f.header != kNoIndex && p.type == type::CStr) { // a text gets a copy with a zero byte, until the call ends
+                const TypeId have = no_failure(given[i], raw(given[i], type::None));
+                const Want text{is_text(base(have)) ? type::Str : type::CStr, home.span(t)};
+                coerce(given[i], have, text);
+                continue;
+            }
             const Want w{types_.substitute(p.type, f.type_params, with), t == kNoNode ? home.span(p.node) : home.span(t)};
             if (ast().kind(given[i]) == NodeKind::Unary && ast().op(given[i]) == Tok::KwInout && kind(w.type) != TypeKind::Inout) {
                 expr(given[i]);
@@ -1509,6 +1513,14 @@ private:
         const TypeId result = types_.substitute(f.result, f.type_params, with);
         if (f.error == type::None) return result;
         return types_.make(TypeKind::Result, {result, types_.substitute(f.error, f.type_params, with)});
+    }
+
+    void only_trusted(NodeIdx n, const std::string& what) {
+        const FnDecl& f = *cx_->fn;
+        if (f.trusted || f.node == kNoNode) return;
+        const NodeIdx sig = signature_of(ast(), f.node);
+        Diagnostic& d = diag_.report(msg("E0342"), at(ast().child(n, 0)), {what});
+        d.note(0, at(ast().child(sig, 0)));
     }
 
     // The first call decides the type of a parameter that has none. Reading needs no copy, so a container is viewed.
@@ -1592,9 +1604,15 @@ private:
             arguments(n, word, args, {type::Str, types_.make(TypeKind::Inout, {type::String})});
             return builtin(n, Builtin::ReadFile, type::I64);
         }
+        if (word == "rawptr") return address_of(n, args);
         TypeId to = type::None;
         for (TypeId t = id_of(TypeKind::I8); t <= type::F64; ++t)
             if (name(t) == word) to = t;
+        if (to == type::None && word != "bool") { // c_int, and names of numbers from a C header
+            const NodeIdx c = ast().child(n, 0);
+            to = resolver_.named_type(place(), std::span(&c, 1), kNoNode, true);
+            if (!is_number(to)) to = type::None;
+        }
         if (to == type::None) return to;
         if (args.size() != 1 || ast().kind(args[0]) == NodeKind::NamedArg) {
             check_all(args);
@@ -1609,6 +1627,31 @@ private:
             else diag_.report(msg("E0210"), at(args[0]), {"a number", name(t)});
         }
         return builtin(n, Builtin::Convert, to);
+    }
+
+    // rawptr(view xs), rawptr(inout x)
+    TypeId address_of(NodeIdx n, std::span<const NodeIdx> args) {
+        only_trusted(n, "take an address");
+        if (args.size() != 1 || ast().kind(args[0]) == NodeKind::NamedArg) {
+            check_all(args);
+            argument_count(n, "rawptr", 1, args.size(), 0, kNoNode);
+            return type::Raw;
+        }
+        const TypeId t = expr(args[0]);
+        const TypeId of = base(t);
+        const TypeKind k = kind(of);
+        const bool many = k == TypeKind::List || k == TypeKind::Slice || k == TypeKind::Array;
+        const bool marked = kind(t) == TypeKind::Inout || kind(t) == TypeKind::View;
+        if (t == type::Error) return type::Raw;
+        if (is_text(of)) {
+            if (kind(t) == TypeKind::Inout) diag_.report(msg("E0343"), at(args[0]), {name(t)});
+            else info(args[0]).want = type::Str;
+        } else if (!marked) {
+            diag_.report(msg("E0343", "mark"), at(args[0]), {name(t)});
+        } else {
+            later(Later::Memory, args[0], many ? types_.arg(of) : of);
+        }
+        return builtin(n, Builtin::RawOf, type::Raw);
     }
 
     TypeId call_on_type(NodeIdx n, TypeId t, NodeIdx word, NodeIdx type_args, std::span<const NodeIdx> args) {
@@ -1691,6 +1734,14 @@ private:
             }
             return type::Error;
         }
+        case TypeKind::Raw: case TypeKind::CStr:
+            if (w == "null") {
+                arguments(n, w, args, {});
+                return builtin(n, Builtin::RawNull, t);
+            }
+            check_all(args);
+            diag_.report(msg("E0226"), at(word), {name(t), std::string(w), "`null()`"});
+            return type::Error;
         default:
             check_all(args);
             diag_.report(msg("E0295"), at(word), {name(t), std::string(w)});
@@ -1812,6 +1863,17 @@ private:
             if (w == "get_mut") return changes(), arguments(n, w, args, {handle}), builtin(n, Builtin::PoolGetMut, optional(types_.make(TypeKind::Inout, {item})));
             if (w == "remove") return changes(), arguments(n, w, args, {handle}), builtin(n, Builtin::PoolRemove, optional(item));
             if (w == "clear") return changes(), arguments(n, w, args, {}), builtin(n, Builtin::Clear, type::Void);
+        }
+        if (owner == type::Raw || owner == type::CStr) {
+            if (w == "is_null") return arguments(n, w, args, {}), builtin(n, Builtin::RawIsNull, type::Bool);
+            if (w == "text") {
+                only_trusted(n, "read memory at an address");
+                return arguments(n, w, args, {}), builtin(n, Builtin::CText, optional(type::String));
+            }
+            if (w == "copy_bytes" && owner == type::Raw) {
+                only_trusted(n, "read memory at an address");
+                return arguments(n, w, args, {type::Usize}), builtin(n, Builtin::RawBytes, types_.make(TypeKind::List, {type::U8}));
+            }
         }
         if (k == TypeKind::Region && w == "reset") return changes(), arguments(n, w, args, {}), builtin(n, Builtin::RegionReset, type::Void);
 
@@ -2039,10 +2101,10 @@ private:
         switch (ast().kind(n)) {
         case NodeKind::Match: case NodeKind::Catch: case NodeKind::Coalesce: case NodeKind::Closure: return false;
         case NodeKind::Call: {
-            // Only `List<T>.new()` and similar.
+            // Only `List<T>.new()`, `rawptr.null()` and similar.
             const NodeIdx c = ast().child(n, 0);
             return ast().kind(c) == NodeKind::Member && ast().children(n).size() == 1 &&
-                   names_.text(ast().name(ast().child(c, 1))) == "new";
+                   (word_is(ast().name(ast().child(c, 1)), "new") || word_is(ast().name(ast().child(c, 1)), "null"));
         }
         default:
             for (const NodeIdx c : ast().children(n))
@@ -2086,6 +2148,9 @@ private:
             case Later::Copy:
                 if (!program_.copies(t)) diag_.report(msg("E0276"), where, {name(t)});
                 break;
+            case Later::Memory:
+                if (!open_inside(t) && !is_c_plain(program_, t)) diag_.report(msg("E0343"), where, {name(t)});
+                break;
             case Later::MapKey:
                 if (!is_integer(t) && t != type::Bool && !is_text(t) && types_.kind(t) != TypeKind::Var) {
                     if (told.emplace(c.module, c.node).second) diag_.report(msg("E0260"), where, {name(t)});
@@ -2125,12 +2190,13 @@ private:
 
 } // namespace
 
-Program analyze(SourceManager& sources, FileId main, Interner& names, DiagnosticEngine& diag, FileReader read, bool needs_main) {
+Program analyze(SourceManager& sources, FileId main, Interner& names, DiagnosticEngine& diag, FileReader read, bool needs_main, HeaderReader read_header) {
     Program program;
-    Resolver resolver(sources, names, diag, program, std::move(read));
+    Resolver resolver(sources, names, diag, program, std::move(read), std::move(read_header));
     resolver.load(main);
     // Without all declarations, most messages about the code inside functions would be wrong.
     if (!diag.has_errors()) Checker(sources, names, diag, program, resolver).run(needs_main);
+    if (!diag.has_errors()) check_exports(program, names, diag);
     return program;
 }
 

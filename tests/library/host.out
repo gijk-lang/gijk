@@ -1,0 +1,33 @@
+add: 42
+is_even: 1 0
+mixed: -23.75
+next: 1 1
+twice: 42
+same_handle: 1
+turned: 1 0 3 -7
+sum: 13 0
+share: 3 4 4 -5, 1
+share: 20 20
+filled: 1
+paint: 1 1
+swap: 2 1
+length: 14
+first_word: 1 2
+first_word: 0
+color_name: green (5)
+tail: 1 1
+greet: hello Ada (9)
+a zero byte at the end: 1
+halves: 3.5 -5.5 (4)
+halves: 0
+find: 1 2, 0 2
+nickname: 0 1
+nickname: Bar (3)
+price: 0 120
+price: 1 1 1 120
+check: 0 1 1
+label: 1 1
+label: n5 (2)
+words: 1 1
+words: 0 4 (2)
+names: 0 111113

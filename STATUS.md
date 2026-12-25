@@ -2,7 +2,8 @@
 
 What works now. Updated after every step of the Gijk Master Plan v9.1.
 
-**Current step:** Phase 3 is done; next is Phase 4. Gates 1, 2 and 3 passed on 25 December 2026. For Gate 3, the test programs ran
+**Current step:** Phase 4. Steps 4.1 and 4.2 are done. Gates 1, 2 and 3 passed on 25 December 2026. For Gate 3, the test programs
+ran
 with the memory sanitizer on Linux, macOS and Windows. The 100,000 generated programs ran on one Linux machine, because CI has no
 Lean; CI repeats the comparison with 150 of them on every system.
 
@@ -51,6 +52,16 @@ Lean; CI repeats the comparison with 150 of them on every system.
 - `Error`: a general error type that takes in every other error, for `main` and scripts.
 - A function that calls itself without end stops the program with a message and the line of a function in the circle.
 - `tests/run/`: 52 programs with their output. Each one is compiled with clang and gcc, at `-O0` with sanitizers and at `-O3`.
+- `gijk build --lib file.gijk`: a header, the C code, a static and a shared library from the functions with `@export_c`. The
+  header works as C99 and as C++11. Every function checks its arguments first: null pointers, addresses, lengths, UTF-8, `bool`
+  and enum values, and memory that an `inout` argument shares with another one. A type without a form in C is an error with a
+  suggestion (E0330 to E0335). `docs/c-library.md` explains it, and the tests follow that page.
+- `@c_import("zlib.h")` with an `extern "C":` block: the functions, structs, enums, type names and simple constants of a C
+  header (E0335 to E0343). Only `@trusted` functions can call C. `gijk audit file.gijk` lists these functions with their
+  reasons, and what gijk leaves out of each header. The tests use math.h, zlib.h, sqlite3.h and `tests/c_import/shapes.h`.
+  gijk needs `-DGIJK_ENABLE_LIBCLANG=ON` for this. `docs/c-import.md` explains it. CI does not run these tests yet.
+- `tests/library/`: one library with every form of argument and result, used from C and C++, static and shared, with and
+  without sanitizers. 16 broken rules must each stop the program with the right message.
 - `docs/first-hour.md`: the first page for new users. The tests run its programs and compare what it shows.
 - `bench/parse.cpp`: measures lexing plus parsing of 100,000 generated lines on one core. Release builds took 30 to 52 ms
   (medians) on a shared cloud machine, an Intel Xeon at 2.3 GHz, with gcc 13 and clang 18 on 25 December 2026. The gate of
@@ -68,7 +79,8 @@ Lean; CI repeats the comparison with 150 of them on every system.
 - On Windows, `fs.read_text` finds only files whose path has plain English letters.
 - `gijk fmt` does not split long lines.
 - These parts of the language give E0205, "does not work in this version yet": closures, `parallel`, `comptime`, `contract`,
-  `extern`, `any`, functions as types, every attribute, `Set`, `vec`, and the list functions that need closures.
+  `any`, functions as types, `sandbox` for C libraries, attributes other than `@export_c`, `@c_import` and `@trusted`, 
+  `Set`, `vec`, and the list functions that need closures.
 - `with` lists are read, but their content is not checked before Phase 6.
 
 ## Build and test
@@ -79,7 +91,10 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-Expected last lines: `100% tests passed`, with 23 tests when clang and gcc are installed.
+Expected last lines: `100% tests passed`, with 25 tests when clang and gcc are installed.
+
+With `sudo apt install libclang-dev zlib1g-dev libsqlite3-dev` and `-DGIJK_ENABLE_LIBCLANG=ON` in the first line, gijk can read C
+headers, and there are 27 tests.
 
 Speed, in a release build:
 

@@ -59,6 +59,19 @@ def main():
         made = subprocess.run([folder / ("app.exe" if sys.platform == "win32" else "app")], capture_output=True, text=True)
         check("the program runs alone", (made.returncode, made.stdout), (1, "made\n"))
         check("--emit-c", run(folder, "build", "--emit-c", "good.gijk"), (0, "", ""))
+        # A library for C
+        (folder / "tool.gijk").write_text("@export_c\npub fn one() -> i64:\n    return 1\n")
+        check("--lib --emit-c", run(folder, "build", "--lib", "--emit-c", "tool.gijk"), (0, "made tool.h, tool.c, gijk_rt.h\n", ""))
+        check("again", run(folder, "build", "--lib", "--emit-c", "tool.gijk"), (0, "made tool.h, tool.c, gijk_rt.h\n", ""))
+        (folder / "tool.c").write_text("int main(void) { return 0; }\n")
+        for lib in (["--lib"], ["--lib", "--emit-c"]):
+            code, out, err = run(folder, "build", *lib, "tool.gijk")
+            check("a file of the user", (code, out, err.splitlines()[0]), (1, "", "error[E0915]: `tool.c` is there already, and gijk did not make it"))
+        check("it stays", (folder / "tool.c").read_text(), "int main(void) { return 0; }\n")
+        code, out, err = run(folder, "build", "--lib", "good.gijk")
+        check("nothing for C", (code, out, err.splitlines()[0]), (1, "", "error[E0913]: `good.gijk` has no function for C, so a library would be empty"))
+        code, out, err = run(folder, "run", "--lib", "good.gijk")
+        check("run has no --lib", (code, err.splitlines()[0]), (2, "error[E0903]: `gijk run` has no option `--lib`"))
         check("the C files", ((folder / "good.c").exists(), (folder / "gijk_rt.h").exists()), (True, True))
         (folder / "alone.gijk").write_text("fn f(xs: inout List<String>, r: inout Region):\n    xs.append(\"a\")\n    let s = \"a{1}\" using r\n    print(s)\n\npub fn main():\n"
                                            "    region r:\n        var xs = List<String>.new() using r\n        f(inout xs, inout r)\n")
