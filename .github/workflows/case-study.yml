@@ -1,0 +1,59 @@
+# The case study of docs/case-study-1.md: darkhttpd with its own parser and with the one in Gijk.
+# A pull request that changes it runs the tests. Started by hand, it also fuzzes: 5 Linux machines for 5 hours each, not one
+# machine for a day. Each has a seed of its own. A machine that stops too early can run again without the others.
+name: Case study
+
+on:
+  pull_request:
+    branches: [ main ]
+    paths: [ "examples/darkhttpd/**", ".github/workflows/case-study.yml" ]
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Seconds of fuzzing on each of the 5 machines
+        default: "18000"
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build gijk
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF && cmake --build build --parallel 4 --target gijk
+      - name: Build darkhttpd twice, and compare
+        run: |
+          export GIJK="$PWD/build/gijk"
+          cd examples/darkhttpd
+          for part in build tests compare "fuzz 60" speed size; do ./run.sh $part; done
+
+  fuzz:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [ 1, 2, 3, 4, 5 ]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build gijk
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF && cmake --build build --parallel 4 --target gijk
+      - name: Fuzz
+        env:
+          SECONDS_OF_FUZZING: ${{ inputs.seconds }}
+          SEED: ${{ github.run_attempt }}0${{ matrix.part }}
+        run: GIJK="$PWD/build/gijk" examples/darkhttpd/run.sh fuzz "$SECONDS_OF_FUZZING" "$SEED"
+      - name: Keep what the fuzzer found
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-${{ matrix.part }}
+          overwrite: true # when only this machine runs again
+          path: |
+            examples/darkhttpd/work/fuzz.txt
+            examples/darkhttpd/work/corpus
+            examples/darkhttpd/work/crash-*
+            examples/darkhttpd/work/timeout-*

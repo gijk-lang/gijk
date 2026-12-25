@@ -42,3 +42,6 @@ proofs/fuzz
 # Node
 node_modules/
 *.vsix
+
+# What examples/darkhttpd/run.sh makes
+examples/darkhttpd/work/

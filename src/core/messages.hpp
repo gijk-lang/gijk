@@ -213,6 +213,24 @@ inline constexpr std::array kMessages{
         "look for something missing or left over just before this place",
     },
     CodeInfo{
+        "E0101",
+        Stage::FirstDay,
+        "a map is not written with `{ }`",
+        "a value is needed here",
+        {},
+        "start with an empty map: `var counts = Map<String, i64>.new()`",
+        "map",
+    },
+    CodeInfo{
+        "E0101",
+        Stage::FirstDay,
+        "a text needs no `f` in front of it",
+        "every text can hold values in `{ }`",
+        {},
+        "write it like this: `$F`",
+        "f",
+    },
+    CodeInfo{
         "E0102",
         Stage::FirstDay,
         "this line needs a `:` at its end",
@@ -1163,6 +1181,16 @@ inline constexpr std::array kMessages{
         {},
         "write it as in `Point.{ x: 1, y: 2 }`",
     },
+    // $0 str or String
+    CodeInfo{
+        "E0290",
+        Stage::FirstDay,
+        "a value becomes a text inside `\"{ }\"`, not with `$0( )`",
+        "this is a type, not a function",
+        {},
+        "write it as in `let text = \"{price}\"`",
+        "text",
+    },
     CodeInfo{
         "E0291",
         Stage::FirstWeeks,
@@ -1228,6 +1256,15 @@ inline constexpr std::array kMessages{
         {},
         "ask with `contains()`, or go through all items with `for`",
         "set",
+    },
+    CodeInfo{
+        "E0297",
+        Stage::FirstDay,
+        "the parts of a text come one after another, so `[ ]` does not work on them",
+        "`split()` and `lines()` are made for a `for` loop",
+        {},
+        "go through them with `for`, and `append` each `part.copy()` to a list to find it by its number",
+        "pieces",
     },
     CodeInfo{
         "E0298",
