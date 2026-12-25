@@ -65,8 +65,9 @@ These follow from the grammar, and may surprise:
 - In a list of parameters, `fn(A) with IO, b: T` reads `b` as a second effect. Put such a parameter last.
 - An attribute cannot stand before a field or a function inside a struct.
 
-**Open question for the maintainer** (the grammar is followed until it is answered): should functions inside a struct accept
-attributes, such as `@receipt`?
+Decided on 25 December 2026, after the maintainer left the choice to Claude: **functions inside a struct do not accept
+attributes.** The grammar stays as it is, because new grammar rules are a last resort. A struct function that needs an
+attribute, such as `@receipt`, calls a function outside the struct that has it. E0129 says so.
 
 `tools/gijk_parse.py` still differed from the grammar in SPEC 3.1, so it was corrected again:
 
@@ -105,6 +106,8 @@ Choices where the plan says nothing:
 
 ## Later
 
+- Look again at attributes on functions inside a struct if real code, such as the standard library, shows that the extra
+  function is awkward.
 - Colours in terminal output.
 - Warn about invisible characters that reorder text in comments and strings.
 - `README.md` still describes v8.2: `Handle<T, r>`, `! Async`, and "Zero-Cost C FFI". Update it to v9.1.

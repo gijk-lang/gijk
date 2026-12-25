@@ -2,7 +2,7 @@
 
 What works now. Updated after every step of the Gijk Master Plan v9.1.
 
-**Current step:** 1.4 (Formatter and speed), Phase 1.
+**Current step:** Phase 1 is complete, and Gate 1 passed on 25 December 2026. Next: step 2.1.
 
 ## Works
 
@@ -16,7 +16,7 @@ What works now. Updated after every step of the Gijk Master Plan v9.1.
 - `src/frontend/lexer.hpp`: turns a file into tokens and comments. `:` blocks and `{ }` blocks give the same tokens. It
   reports 21 kinds of mistakes (E0001 to E0021), each with a help line, and goes on after each one.
 - `src/frontend/parser.hpp`: turns the tokens into a tree (`src/frontend/ast.hpp`) for the whole grammar of SPEC 3.1. It
-  reports 28 kinds of mistakes (E0101 to E0128), shows several in one run, and stops at 1,000 levels of nesting.
+  reports 29 kinds of mistakes (E0101 to E0129), shows several in one run, and stops at 1,000 levels of nesting.
 - `tests/syntax/`: files that must be accepted and files that must be rejected. The parser and `tools/gijk_parse.py` agree on
   all of them, and on 1,000 randomly changed programs in every test run.
 - `gijk fmt [--check] [files or folders]`: writes files with `:` blocks, 4 spaces and one blank line between declarations, and

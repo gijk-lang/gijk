@@ -542,10 +542,30 @@ private:
         return finish(NodeKind::GenericParam, start, mark);
     }
 
+    // Is the "@" at the cursor written before a function? Reads over "@name", "@name(...)" and line ends.
+    bool attribute_of_function() const {
+        std::size_t i = at_;
+        while (tokens_[i].kind == Tok::At && tokens_[i + 1].kind == Tok::Ident) {
+            i += 2;
+            if (tokens_[i].kind == Tok::LeftParen) {
+                std::size_t open = 0;
+                do {
+                    if (tokens_[i].kind == Tok::LeftParen) ++open;
+                    if (tokens_[i].kind == Tok::RightParen) --open;
+                    ++i;
+                } while (open > 0 && tokens_[i].kind != Tok::Eof);
+            }
+            while (tokens_[i].kind == Tok::Newline) ++i;
+        }
+        if (tokens_[i].kind == Tok::KwPub) ++i;
+        return tokens_[i].kind == Tok::KwFn || tokens_[i].kind == Tok::KwComptime;
+    }
+
     NodeIdx member() {
         const std::uint32_t start = cur().start;
         if (at(Tok::At)) {
-            fail(msg("E0115"), span_of(cur()));
+            if (attribute_of_function()) fail(msg("E0129"), {file_, start, ahead(1).end}, {std::string(text_of(ahead(1)))});
+            else fail(msg("E0115"), span_of(cur()));
             return error_node();
         }
         const std::uint8_t pub = eat(Tok::KwPub) ? flag::Pub : std::uint8_t{0};
