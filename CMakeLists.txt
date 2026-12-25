@@ -21,6 +21,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_library(gijk_flags INTERFACE)
 if(MSVC)
   target_compile_options(gijk_flags INTERFACE /W4 /WX /GR- /EHsc /utf-8 /permissive-)
+  target_link_options(gijk_flags INTERFACE /STACK:8388608) # as on Linux and macOS; Windows has 1 MB otherwise
 else()
   target_compile_options(gijk_flags INTERFACE
     -Wall -Wextra -Werror -Wpedantic -Wshadow -Wconversion -fno-rtti -fno-exceptions)
@@ -40,7 +41,7 @@ add_library(gijk_core STATIC src/core/diag.cpp)
 target_include_directories(gijk_core PUBLIC src)
 target_link_libraries(gijk_core PUBLIC gijk_flags)
 
-add_library(gijk_frontend STATIC src/frontend/lexer.cpp)
+add_library(gijk_frontend STATIC src/frontend/lexer.cpp src/frontend/ast.cpp src/frontend/parser.cpp)
 target_link_libraries(gijk_frontend PUBLIC gijk_core)
 
 if(GIJK_ENABLE_FUZZING)

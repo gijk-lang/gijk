@@ -1,0 +1,22 @@
+import std.fs
+@align(16)
+pub struct A<T>:
+    pub x: i32 = 5
+    y: fn(i32, view T) -> ?bool with IO
+    z: any Shape
+
+    pub fn area(self: view A) -> f32:
+        return 1.0
+    comptime fn n() -> usize:
+        return 1
+enum E:
+    One
+    Two(a: i32, b: [u8; 4])
+contract C<T>:
+    fn f(self: view T)
+extern "C" fn puts(s: c_str) -> c_int
+extern "C" fn callback(x: c_int) -> c_int:
+    return x
+extern r"C":
+    fn a()
+    fn b() -> ?view T ! E

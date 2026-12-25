@@ -1,0 +1,7 @@
+import app.image
+
+@export_c
+pub fn blur_photo(pixels: inout [u8], width: u32, radius: u32) -> i32:
+    image.blur(inout pixels, width, radius) catch |e|:
+        return e.code()
+    return 0

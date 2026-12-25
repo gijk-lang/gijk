@@ -1,0 +1,17 @@
+import std.sandbox
+
+@c_import("zlib.h", sandbox = "zlib")
+extern "C":
+    fn uncompress(out: BoxPtr, out_len: BoxPtr, data: BoxPtr, len: u32) -> c_int
+
+pub fn unzip(data: view [u8], limit: u32) -> List<u8> ! SandboxError:
+    var box = try Sandbox.open("zlib")
+    let input = try box.copy_in(data)
+    let out = try box.alloc(limit)
+    let size = try box.alloc(4)
+    try box.write_u32(size, limit)
+    let status = try uncompress(inout box, out, size, input, u32(data.len))
+    if not status.is(0):
+        return SandboxError.Failed
+    let n = try box.read_u32(size)
+    return try box.copy_out(out, try n.at_most(limit))

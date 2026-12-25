@@ -188,6 +188,9 @@ class P:
             f()
             if not s.eat(","): return
             if s.at(end): return
+    def some(s, f, end):
+        if s.at(end): s.fail("at least one item")
+        s.many(f, end)
     def block(s, item):
         if s.eat("INDENT"): end = "DEDENT"
         elif s.eat("{"): end = "}"
@@ -214,7 +217,7 @@ class P:
         elif s.eat("enum"): s.ident(); s.generics(); s.block(s.variant)
         elif s.eat("contract"): s.ident(); s.generics(); s.block(lambda: (s.sig(), s.nl()))
         elif s.eat("extern"):
-            if s.c.k != "str": s.fail("an ABI name")
+            if s.c.k != "str" or re.search(r"(?<!\{)(\{\{)*\{(?!\{)", s.c.v) and s.c.v[0] != "r": s.fail("an ABI name")
             s.i += 1
             if s.at("fn"):
                 s.sig()
@@ -224,14 +227,17 @@ class P:
         elif s.eat("let"): s.ident(); s.opt_type(); s.need("="); s.expr(); s.nl()
         else: s.fail("a declaration")
     def member(s):
-        s.attrs(); s.eat("pub")
+        s.eat("pub")
         if s.at("fn", "comptime"): s.fn(); return
         s.ident(); s.need(":"); s.type()
         if s.eat("="): s.expr()
         s.nl()
+    def capital(s, want):
+        w = s.ident()
+        if w[0].isupper() != want: raise Err(f"line {s.t[s.i-1].line}: {w} must start with a {'capital' if want else 'small'} letter")
     def variant(s):
-        s.ident()
-        if s.eat("("): s.many(lambda: (s.ident(), s.need(":"), s.type()), ")"); s.need(")")
+        s.capital(True)
+        if s.eat("("): s.some(lambda: (s.ident(), s.need(":"), s.type()), ")"); s.need(")")
         s.nl()
     def fn(s): s.eat("comptime"); s.sig(); s.block(s.stmt)
     def generics(s):
@@ -242,7 +248,7 @@ class P:
                 if s.eat(":"):
                     s.path()
                     while s.eat("+"): s.path()
-            s.many(g, ">"); s.need(">")
+            s.some(g, ">"); s.need(">")
     def sig(s):
         s.need("fn"); s.ident(); s.generics(); s.need("(")
         def p():
@@ -267,7 +273,7 @@ class P:
             s.type()
             if s.eat(";"): s.expr()
             s.need("]")
-        elif s.eat("("): s.many(s.type, ")"); s.need(")")
+        elif s.eat("("): s.some(s.type, ")"); s.need(")")
         elif s.eat("fn"):
             s.need("("); s.many(s.type, ")"); s.need(")")
             if s.eat("->"): s.type()
@@ -276,7 +282,7 @@ class P:
     def targs(s):
         if s.at("<") and not s.c.sp:
             s.i += 1
-            s.many(lambda: s.adv() if s.c.k == "num" else s.type(), ">"); s.need(">"); return True
+            s.some(lambda: s.adv() if s.c.k == "num" else s.type(), ">"); s.need(">"); return True
     def adv(s): s.i += 1
     # statements
     def stmt(s):
@@ -307,19 +313,18 @@ class P:
             s.expr()
             if s.at(*ASSIGN): s.i += 1; s.expr()
             s.end()
-    def end(s):
-        if s.t[s.i-1].v in ("}", "DEDENT"): return
-        s.nl()
+    def end(s): s.nl()
     def names(s):
-        if s.eat("("): s.many(s.ident, ")"); s.need(")")
-        else:
-            s.ident()
+        if s.eat("("): s.some(s.ident, ")"); s.need(")")
+        else: s.ident()
     def arm(s):
         while True:
             if s.c.k in ("num", "str") or s.at("true", "false", "none"): s.i += 1
             else:
-                s.path()
-                if s.eat("("): s.many(s.ident, ")"); s.need(")")
+                first = s.i; s.path(); last = s.t[s.i-1]
+                if (s.at("(") or s.i > first + 1) and not last.v[0].isupper():
+                    raise Err(f"line {last.line}: {last.v} must start with a capital letter")
+                if s.eat("("): s.some(lambda: s.capital(False), ")"); s.need(")")
             if not s.eat(","): break
         if s.eat("if"): s.expr(ns=True)
         if s.eat("->"): s.expr(); s.end()
@@ -328,14 +333,18 @@ class P:
     def only_expr(s):
         s.expr(); s.skip()
         if s.c.k != "eof": s.fail("end of expression")
-    def expr(s, ns=False):
+    def expr(s, ns=False, open_range=False):
+        outer, s.open_range = getattr(s, "open_range", False), open_range
+        s.value(ns)
+        s.open_range = outer
+    def value(s, ns):
         s.ns = ns
         s.binary(0)
         if s.eat("using"): s.binary(0)
         while s.at("??", "catch"):
             if s.eat("??"):
                 if s.eat("return"):
-                    if s.c.k != "NL": s.expr()
+                    if s.c.k not in ("NL", "eof") and not s.at(")", "]", "}", ",", ":", "DEDENT", "??", "catch", "using", "INDENT", "{"): s.expr()
                 elif s.eat("break") or s.eat("continue"): pass
                 else: s.binary(0)
             else:
@@ -353,7 +362,8 @@ class P:
             if l == 2 and s.at(">") and s.t[s.i+1].v == ">" and not s.t[s.i+1].sp: return
             if l == 2 and n: s.fail("one comparison (write a < b and b < c)")
             s.i += 2 if l == 6 and s.at(">") else 1; n += 1
-            if l == 7 and s.at("]", ")"): return
+            if l == 7 and s.at("]") and s.open_range: return
+            if l == 3 and s.at("|") and not s.c.sp: s.fail("a value (write 'or' instead of '||')")
             s.binary(l + 1)
     def unary(s):
         while s.at("-", "not", "~", "try", "view", "inout", "comptime"): s.i += 1
@@ -366,14 +376,12 @@ class P:
     def postfix(s):
         s.primary()
         while True:
-            if s.at("<") and not s.c.sp and s.t[s.i-1].k == "id":
-                s.targs()
-                if not s.at("(", ".", ".{"): s.fail("( or . after type arguments (put spaces around a comparison)")
+            if s.at("<") and not s.c.sp: s.targs()
             elif s.at("(") and not s.c.sp: s.i += 1; s.many(s.arg, ")"); s.need(")")
             elif s.at("[") and not s.c.sp:
                 s.i += 1
                 if s.eat("..") : s.at("]") or s.expr()
-                else: s.arg()
+                else: s.expr(open_range=True)
                 s.need("]")
             elif s.at(".{") and not s.c.sp: s.i += 1; s.fields()
             elif s.at("."): s.i += 1; s.ident()
@@ -383,7 +391,7 @@ class P:
         if t.k in ("num", "str"): s.i += 1
         elif s.at("true", "false", "none"): s.i += 1
         elif t.k == "id": s.i += 1
-        elif s.eat("("): s.many(s.arg, ")"); s.need(")")
+        elif s.eat("("): s.some(s.arg, ")"); s.need(")")
         elif s.eat("["): s.many(s.arg, "]"); s.need("]")
         elif s.eat(".{"): s.fields()
         elif s.eat("match"): s.expr(ns=True); s.block(s.arm)
@@ -404,7 +412,7 @@ def main():
         n += 1
         try: parse(src)
         except Err as e: bad += 1; print(f"{name}: {e}")
-        except (ValueError, IndexError) as e: bad += 1; print(f"{name}: {type(e).__name__} {e}")
+        except (ValueError, IndexError, RecursionError) as e: bad += 1; print(f"{name}: {type(e).__name__} {e}")
     print(f"{n} checked, {bad} failed"); sys.exit(bool(bad))
 
 if __name__ == "__main__": main()

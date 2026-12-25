@@ -48,6 +48,39 @@ Choices where the SPEC says nothing:
 - `>>=` is an assignment, and a comment before a line that starts with `.` is skipped in `{ }` blocks too.
 - It follows the two decisions above.
 
+## Step 1.3: Parser
+
+| Decision | Reason |
+| :--- | :--- |
+| The tree keeps a node for every pair of `( )` around one value. | `gijk fmt` must write them back. |
+| `1,000` is the limit for nested code **and** for the height of the tree, so `a + a + ...` counts too. | Later steps walk the tree by recursion and get the same safety. |
+| Operators wait on a list, not on the stack. | Ten levels of precedence would otherwise need ten calls for each `(`. |
+| Words from other languages (`def`, `elif`, `class`, `&&`, `!x`, ...) get their own message, with the Gijk word. | Most early mistakes of Python and C users are of this kind. |
+| A missing `:` after `if x`, `fn f()` and similar lines is reported once, and the indented lines are still read. | One mistake gives one message. |
+| After an error the parser goes on at the next statement. A line where the lexer already found a mistake gets no second message. | One run shows several errors, without noise. |
+| Codes E0101 to E0126 belong to the parser. | The lexer has E0001 to E0099. |
+
+These follow from the grammar, and may surprise:
+
+- `not a == b` means `(not a) == b`. In Python it means `not (a == b)`. This needs a decision, see below.
+- In a list of parameters, `fn(A) with IO, b: T` reads `b` as a second effect. Put such a parameter last.
+- An attribute cannot stand before a field or a function inside a struct.
+
+**Open questions for the maintainer** (the grammar is followed until they are answered):
+
+1. Should `not a == b` be an error that asks for `( )`? For a type like `bool` both readings compile, and the result differs
+   from Python without a message.
+2. Should functions inside a struct accept attributes, such as `@receipt`?
+
+`tools/gijk_parse.py` still differed from the grammar in SPEC 3.1, so it was corrected again:
+
+- It accepted attributes inside structs, an empty `( )` as a value or type, an empty `< >`, an enum case with an empty `( )`,
+  `a..` outside `[ ]`, a named argument inside `[ ]`, `a || b`, values inside the name after `extern`, and two statements on one
+  line when the first one ends with a block.
+- It rejected `List<i32>` as a value on its own, and `?? return` before a closing bracket.
+- It now checks that enum cases start with a capital letter and that names bound by a pattern start with a small one.
+- Code that is nested too deeply for Python counts as rejected.
+
 ## Later
 
 - Colours in terminal output.

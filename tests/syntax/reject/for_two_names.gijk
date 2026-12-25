@@ -1,0 +1,3 @@
+fn f():
+    for a, b in xs:
+        c
