@@ -44,11 +44,15 @@ target_link_libraries(gijk_core PUBLIC gijk_flags)
 add_library(gijk_frontend STATIC src/frontend/lexer.cpp src/frontend/ast.cpp src/frontend/parser.cpp)
 target_link_libraries(gijk_frontend PUBLIC gijk_core)
 
+add_library(gijk_sema STATIC src/sema/types.cpp src/sema/program.cpp src/sema/literals.cpp src/sema/resolver.cpp
+                             src/sema/checker.cpp)
+target_link_libraries(gijk_sema PUBLIC gijk_frontend)
+
 add_library(gijk_fmt STATIC src/fmt/printer.cpp)
 target_link_libraries(gijk_fmt PUBLIC gijk_frontend)
 
 add_executable(gijk src/cli/main.cpp)
-target_link_libraries(gijk PRIVATE gijk_fmt)
+target_link_libraries(gijk PRIVATE gijk_fmt gijk_sema)
 
 add_executable(bench_parse EXCLUDE_FROM_ALL bench/parse.cpp)
 target_link_libraries(bench_parse PRIVATE gijk_frontend)

@@ -1,8 +1,9 @@
-// The gijk command. So far it can do one thing: gijk fmt.
+// The gijk command.
 #include "core/diag.hpp"
 #include "core/interner.hpp"
 #include "core/source.hpp"
 #include "fmt/printer.hpp"
+#include "sema/checker.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -20,12 +21,14 @@ namespace {
 namespace fs = std::filesystem;
 using namespace gijk;
 
-constexpr std::string_view kHelp = "Usage: gijk fmt [--check] [files or folders]\n"
-                                   "\n"
-                                   "Writes Gijk files in the standard layout. Without a name it takes every .gijk file\n"
-                                   "in this folder and the folders in it.\n"
-                                   "\n"
-                                   "  --check   change nothing, only show the files that would change\n";
+constexpr std::string_view kHelp =
+    "Usage: gijk <command> [options] [files]\n"
+    "\n"
+    "  gijk check file.gijk                    look for mistakes in a program, without running it\n"
+    "  gijk fmt [--check] [files or folders]   write files in the standard layout\n"
+    "\n"
+    "gijk fmt takes every .gijk file in this folder and the folders in it when no name is given.\n"
+    "With --check it changes nothing, and only shows the files that would change.\n";
 
 // Exit codes.
 constexpr int kDone = 0;
@@ -122,47 +125,99 @@ private:
     std::size_t changed_ = 0;
 };
 
-int run(const std::vector<std::string>& words) {
-    std::string line = "gijk";
-    std::vector<Argument> args;
-    for (const std::string& w : words) {
-        const auto start = static_cast<std::uint32_t>(line.size() + 1);
-        line += ' ' + w;
-        args.push_back({w, {0, start, static_cast<std::uint32_t>(line.size())}});
-    }
-    SourceManager sources;
-    DiagnosticEngine diag(sources);
-    const std::optional<FileId> command_line = sources.add("command line", line);
-    if (!command_line) return kWrongUse;
-
-    const auto wants_help = [](const Argument& a) { return a.text == "--help" || a.text == "-h" || a.text == "help"; };
-    if (args.empty() || std::any_of(args.begin(), args.end(), wants_help)) {
-        std::fwrite(kHelp.data(), 1, kHelp.size(), stdout);
-        return args.empty() ? kWrongUse : kDone;
-    }
-
-    bool check = false;
-    std::vector<Argument> paths;
-    if (args[0].text != "fmt") {
-        diag.report(msg("E0902"), args[0].at, {args[0].text});
-    } else {
-        for (std::size_t i = 1; i < args.size(); ++i) {
-            if (args[i].text == "--check") check = true;
-            else if (args[i].text.starts_with('-')) diag.report(msg("E0903"), args[i].at, {args[i].text});
-            else paths.push_back(args[i]);
-        }
-    }
-    if (diag.has_errors()) {
-        std::fputs(diag.render_terminal().c_str(), stderr);
-        return kWrongUse;
-    }
-
-    if (paths.empty()) paths.push_back({".", args[0].at});
-    Fmt fmt(sources, diag, check);
-    for (const Argument& p : paths) fmt.path(p);
-    return fmt.finish();
+std::optional<std::string> read_file(const std::string& path) {
+    std::error_code error;
+    if (fs::is_directory(path, error)) return std::nullopt;
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return std::nullopt;
+    std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    if (in.bad()) return std::nullopt;
+    return text;
 }
+
+class Command {
+public:
+    explicit Command(const std::vector<std::string>& words) : diag_(sources_) {
+        std::string line = "gijk";
+        for (const std::string& w : words) {
+            const auto start = static_cast<std::uint32_t>(line.size() + 1);
+            line += ' ' + w;
+            args_.push_back({w, {0, start, static_cast<std::uint32_t>(line.size())}});
+        }
+        fine_ = sources_.add("command line", line).has_value();
+    }
+
+    int run() {
+        if (!fine_) return kWrongUse;
+        const auto wants_help = [](const Argument& a) { return a.text == "--help" || a.text == "-h" || a.text == "help"; };
+        if (args_.empty() || std::any_of(args_.begin(), args_.end(), wants_help)) {
+            std::fwrite(kHelp.data(), 1, kHelp.size(), stdout);
+            return args_.empty() ? kWrongUse : kDone;
+        }
+        if (args_[0].text == "fmt") return format_files();
+        if (args_[0].text == "check") return check();
+        diag_.report(msg("E0902"), args_[0].at, {args_[0].text});
+        return show(kWrongUse);
+    }
+
+private:
+    int show(int code) const {
+        std::fputs(diag_.render_terminal().c_str(), stderr);
+        return code;
+    }
+
+    int format_files() {
+        bool check = false;
+        std::vector<Argument> paths;
+        for (std::size_t i = 1; i < args_.size(); ++i) {
+            if (args_[i].text == "--check") check = true;
+            else if (args_[i].text.starts_with('-')) unknown_option(args_[i]);
+            else paths.push_back(args_[i]);
+        }
+        if (diag_.has_errors()) return show(kWrongUse);
+        if (paths.empty()) paths.push_back({".", args_[0].at});
+        Fmt fmt(sources_, diag_, check);
+        for (const Argument& p : paths) fmt.path(p);
+        return fmt.finish();
+    }
+
+    int check() {
+        std::optional<Argument> path;
+        for (std::size_t i = 1; i < args_.size(); ++i) {
+            if (args_[i].text.starts_with('-')) unknown_option(args_[i]);
+            else if (path) diag_.report(msg("E0907"), args_[i].at, {"check"});
+            else path = args_[i];
+        }
+        if (!path && !diag_.has_errors()) diag_.report(msg("E0907"), args_[0].at, {"check"});
+        if (diag_.has_errors()) return show(kWrongUse);
+        const std::optional<FileId> file = load(*path);
+        if (!file) return show(kFailed);
+        const Program program = analyze(sources_, *file, names_, diag_, read_file, false);
+        return show(diag_.has_errors() ? kFailed : kDone);
+    }
+
+    void unknown_option(const Argument& a) { diag_.report(msg("E0903"), a.at, {a.text, args_[0].text}); }
+
+    std::optional<FileId> load(const Argument& path) {
+        std::optional<std::string> text = read_file(path.text);
+        if (!text) {
+            diag_.report(msg("E0904"), path.at, {path.text, "the file cannot be opened"});
+            return std::nullopt;
+        }
+        const std::optional<FileId> file = sources_.add(path.text, std::move(*text));
+        if (!file) diag_.report(msg("E0906"), path.at, {path.text});
+        return file;
+    }
+
+    SourceManager sources_;
+    DiagnosticEngine diag_;
+    Interner names_;
+    std::vector<Argument> args_;
+    bool fine_ = false;
+};
 
 } // namespace
 
-int main(int argc, char** argv) { return run(std::vector<std::string>(argv + std::min(argc, 1), argv + argc)); }
+int main(int argc, char** argv) {
+    return Command(std::vector<std::string>(argv + std::min(argc, 1), argv + argc)).run();
+}
