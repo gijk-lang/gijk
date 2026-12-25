@@ -19,6 +19,10 @@ code --install-extension gijk-0.1.0.vsix
 Open a `.gijk` file. If VS Code says that `gijk-lsp` could not be started, put its full path into the setting
 `gijk.serverPath`.
 
+If you see colours but no mistakes, look for `Restricted Mode` at the top or at the bottom left. Click
+it, and trust the folder. VS Code starts no programs in a folder before that. If mistakes still do not show, open the
+command list with Ctrl, Shift and P, and choose `Developer: Reload Window`.
+
 When VS Code runs on Windows and Gijk in WSL, install the WSL extension of Microsoft first
 (`ms-vscode-remote.remote-wsl`). Then type `code .` in the WSL terminal, in the folder with your programs, and install the
 extension from the terminal of the window that opens. Without the WSL extension, the last command ends with
