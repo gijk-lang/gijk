@@ -23,7 +23,6 @@ void* find(void* library, const char* name) { return dlsym(library, name); }
 #endif
 
 std::vector<std::string> places() {
-    constexpr int kNewest = 30, kOldest = 16;
     std::vector<std::string> out;
     if (const char* const own = std::getenv("GIJK_LIBCLANG"); own != nullptr && *own != '\0') out.emplace_back(own);
 #if defined(_WIN32)
@@ -34,7 +33,9 @@ std::vector<std::string> places() {
     for (const char* brew : {"/opt/homebrew", "/usr/local"}) out.push_back(std::string(brew) + "/opt/llvm/lib/libclang.dylib");
 #else
     // Debian and Ubuntu, Fedora, and the others.
+    constexpr int kNewest = 30, kOldest = 16;
     for (int v = kNewest; v >= kOldest; --v) out.push_back("/usr/lib/llvm-" + std::to_string(v) + "/lib/libclang.so.1");
+    for (int v = kNewest; v >= kOldest; --v) out.push_back("libclang-" + std::to_string(v) + ".so.1"); // Ubuntu 26.04 only has this one
     for (int v = kNewest; v >= kOldest; --v) out.push_back("libclang.so." + std::to_string(v));
     out.emplace_back("libclang.so");
 #endif

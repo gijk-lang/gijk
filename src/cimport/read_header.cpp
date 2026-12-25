@@ -87,7 +87,7 @@ class Reader {
 public:
     CHeader run(const std::string& name, const std::string& folder, const std::vector<std::string>& folders) {
         if (!lib().found) {
-            out_.error = "gijk needs libclang for this, which comes with clang. On Ubuntu: `sudo apt install libclang1`";
+            out_.error = "gijk needs libclang for this, which comes with clang. On Ubuntu: `sudo apt install libclang-dev`";
             return out_;
         }
         flags_ = {"-std=c2x", "-D_DEFAULT_SOURCE"}; // as gijk_rt.h
