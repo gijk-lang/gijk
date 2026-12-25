@@ -33,15 +33,14 @@ struct WithArgs {
     std::size_t count;
 };
 constexpr WithArgs kContainers[] = {
-    {"List", TypeKind::List, 1}, {"Map", TypeKind::Map, 2}, {"Pool", TypeKind::Pool, 1}, {"Handle", TypeKind::Handle, 1}};
+    {"List", TypeKind::List, 1}, {"Map", TypeKind::Map, 2}, {"Set", TypeKind::Map, 1}, {"Pool", TypeKind::Pool, 1}, {"Handle", TypeKind::Handle, 1}};
 
 // Types of the plan that come in a later phase.
-constexpr std::string_view kLaterTypes[] = {"Set", "vec", "StackRegion", "Sandbox", "BoxPtr",
+constexpr std::string_view kLaterTypes[] = {"vec", "StackRegion", "Sandbox", "BoxPtr",
                                             "Unchecked", "FastHash", "Mutex", "Atomic", "Channel", "Hasher", "Ordering"};
 
 // Functions of the standard library that come in a later step.
-constexpr std::string_view kLaterFunctions[] = {"write_text", "append_text", "exists", "remove", "make_dir",
-                                                "list_dir",   "glob",        "env",    "run"};
+constexpr std::string_view kLaterFunctions[] = {"env", "run"};
 
 constexpr std::string_view kAttributes[] = {
     "export_c", "export_js", "c_import", "ffi_safe", "trusted", "packed", "align", "without", "baremetal",
@@ -693,9 +692,10 @@ TypeId Resolver::named_type(const Place& place, std::span<const NodeIdx> path, N
                         if (is_float(key) || program_.types.kind(key) >= TypeKind::Pieces || key == type::Void || key == type::Region) {
                             const TypeKind k = program_.types.kind(key);
                             if (k != TypeKind::Var && key != type::Error)
-                                diag_.report(msg("E0260"), at, {name(key)});
+                                diag_.report(c.count == 1 ? msg("E0260", "set") : msg("E0260"), at, {name(key)});
                         }
                     }
+                    if (c.kind == TypeKind::Map && c.count == 1) args.push_back(type::Void); // a set
                     return program_.types.make(c.kind, 0, args);
                 }
             const auto alias = [&](std::uint32_t h) -> TypeId {

@@ -111,6 +111,7 @@ bool Program::shows(TypeId t, unsigned depth) {
         return true;
     }
     default:
+        if (is_set(t)) return shows(types.arg(t), depth + 1);
         for (std::size_t i = 0; i < types.args(t).size(); ++i)
             if (!shows(types.arg(t, i), depth + 1)) return false;
         return true;
@@ -134,7 +135,9 @@ std::string type_name(const Program& p, const Interner& names, TypeId t) {
     case TypeKind::Array: return '[' + inner + "; " + std::to_string(p.types.data(t)) + ']';
     case TypeKind::Tuple: return '(' + inner + ')';
     case TypeKind::List: return "List<" + inner + '>';
-    case TypeKind::Map: return "Map<" + inner + '>';
+    case TypeKind::Map:
+        if (p.is_set(t)) return "Set<" + type_name(p, names, p.types.arg(t)) + '>';
+        return "Map<" + inner + '>';
     case TypeKind::Pool: return "Pool<" + inner + '>';
     case TypeKind::Handle: return "Handle<" + inner + '>';
     case TypeKind::Range: return "a range of " + inner;
