@@ -934,7 +934,8 @@ private:
                 Diagnostic& d = report(msg("E0302", "caller"), v.set_at, {snippet(v.set_at), f_.locals[i].name});
                 copy_of(d, v.set_at);
             } else {
-                report(msg("E0302", "left"), at, {f_.locals[i].name}).note(0, v.set_at);
+                const bool differs = !v.usable && v.why.kind == Why::Kind::Regions;
+                report(differs ? msg("E0302", "some") : msg("E0302", "left"), at, {f_.locals[i].name}).note(0, v.set_at);
             }
         }
     }

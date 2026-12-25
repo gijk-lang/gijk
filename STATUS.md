@@ -2,9 +2,8 @@
 
 What works now. Updated after every step of the Gijk Master Plan v9.1.
 
-**Current step:** Phase 4. Steps 4.1 to 4.6 are done. Gates 1, 2 and 3 passed on 25 December 2026. For Gate 3, the test programs
-ran
-with the memory sanitizer on Linux, macOS and Windows. The 100,000 generated programs ran on one Linux machine, because CI has no
+**Current step:** Phase 4. Steps 4.1 to 4.7 are done. Gates 1, 2 and 3 passed on 25 December 2026. For Gate 3, the test programs
+ran with the memory sanitizer on Linux, macOS and Windows. The 100,000 generated programs ran on one Linux machine, because CI has no
 Lean; CI repeats the comparison with 150 of them on every system.
 
 ## Works
@@ -41,6 +40,10 @@ Lean; CI repeats the comparison with 150 of them on every system.
 - `from` can be left out when only one parameter can give the result its memory.
 - `tests/model_diff/`: gijk and the Lean model gave the same verdict on 100,000 generated programs on 25 December 2026. The
   34,523 accepted ones ran with sanitizers and without a report. Every test run repeats this with 150 programs.
+- `tests/safety/`: 10,000 random programs with fields of structs, maps, sets, texts, enums, errors, `break` and early `return` ran
+  with the memory sanitizer on 25 December 2026, without a report. 10,000 planted mistakes of 43 kinds were all rejected. This
+  is **tested, not proved**. `SOUNDNESS.md` lists what is proved and what is tested. Every test run repeats this with 200
+  programs.
 - `src/verify/hir_sanity.cpp`: checks the memory rules and every drop once more just before C is written.
 - `tests/too_strict/`: safe programs that gijk rejects, each with the reason.
 - `inout` parameters are `restrict` in the C code.
@@ -93,7 +96,8 @@ Lean; CI repeats the comparison with 150 of them on every system.
 ## Does not work yet
 
 - The comparison with the Lean model covers lists, views, regions and calls. Fields, maps, texts, `break`, early `return` and
-  errors are not in the model; they are only tested by hand.
+  errors are not in the model. Random programs test them, but nothing about them is proved before step 8.3.
+- `Pool`, tuples, slices and generic functions are not in the random programs yet. They are tested by hand.
 - `parallel` and async have no checks. They come in Phase 6.
 - A full stack stops the program with a message, but Windows does not get the place, and gcc not always. When the system
   gives a program a stack without a limit, there is no message.
@@ -113,7 +117,7 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-Expected last lines: `100% tests passed`, with 35 tests when clang and gcc are installed.
+Expected last lines: `100% tests passed`, with 37 tests when clang and gcc are installed.
 
 With `sudo apt install zlib1g-dev libsqlite3-dev`, the tests of `@c_import` also use these two C libraries.
 
