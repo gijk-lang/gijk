@@ -1694,6 +1694,56 @@ GIJK_FN void gijk_show_float(GijkString *to, double x, bool single, const char *
     }
     gijk_show_str(to, (GijkStr){text, (size_t)len}, file, line);
 }
+// ---- std.test ----
+
+[[noreturn]] GIJK_COLD void gijk_check_failed(GijkString *text, const char *file, uint32_t line) {
+    gijk_string_push(text, (GijkStr){"", 1}, file, line); // the zero byte for C
+    gijk_trap(text->data, file, line);
+}
+GIJK_FN void gijk_check_true(bool x, GijkStr code, const char *file, uint32_t line) {
+    if (x) return;
+    GijkString text = gijk_string_new(nullptr);
+    gijk_string_push(&text, GIJK_STR("this is not true: "), file, line);
+    gijk_string_push(&text, code, file, line);
+    gijk_check_failed(&text, file, line);
+}
+// A long text is cut to what is around `place`, where the two texts start to differ.
+GIJK_COLD void gijk_show_near(GijkString *to, GijkStr s, size_t place, const char *file, uint32_t line) {
+    size_t from = 0, end = s.len;
+    if (s.len > 200) {
+        from = place > 60 ? place - 60 : 0;
+        end = s.len - from > 200 ? from + 200 : s.len;
+        while (!gijk_starts_character(s, from)) --from;
+        while (!gijk_starts_character(s, end)) --end;
+    }
+    if (from > 0) gijk_string_push(to, GIJK_STR("... "), file, line);
+    gijk_show_quoted(to, (GijkStr){s.data == nullptr ? nullptr : s.data + from, end - from}, file, line);
+    if (end < s.len) gijk_string_push(to, GIJK_STR(" ..."), file, line);
+}
+GIJK_FN void gijk_check_text(GijkStr got, GijkStr want, const char *file, uint32_t line) {
+    if (gijk_str_equal(got, want)) return;
+    size_t place = 0;
+    while (place < got.len && place < want.len && got.data[place] == want.data[place]) ++place;
+    GijkString text = gijk_string_new(nullptr);
+    gijk_string_push(&text, GIJK_STR("the texts are not equal\n  got:      "), file, line);
+    gijk_show_near(&text, got, place, file, line);
+    gijk_string_push(&text, GIJK_STR("\n  expected: "), file, line);
+    gijk_show_near(&text, want, place, file, line);
+    gijk_check_failed(&text, file, line);
+}
+GIJK_FN void gijk_check_near(double got, double want, double distance, bool single, const char *file, uint32_t line) {
+    if (got == want || (got - want <= distance && want - got <= distance)) return;
+    GijkString text = gijk_string_new(nullptr);
+    gijk_string_push(&text, GIJK_STR("the numbers are too far apart\n  got:      "), file, line);
+    gijk_show_float(&text, got, single, file, line);
+    gijk_string_push(&text, GIJK_STR("\n  expected: "), file, line);
+    gijk_show_float(&text, want, single, file, line);
+    gijk_string_push(&text, GIJK_STR(", at most "), file, line);
+    gijk_show_float(&text, distance, single, file, line);
+    gijk_string_push(&text, GIJK_STR(" away"), file, line);
+    gijk_check_failed(&text, file, line);
+}
+
 GIJK_FN void gijk_show_f64(GijkString *to, double x, const char *file, uint32_t line) { gijk_show_float(to, x, false, file, line); }
 GIJK_FN void gijk_show_f32(GijkString *to, float x, const char *file, uint32_t line) { gijk_show_float(to, x, true, file, line); }
 
@@ -2333,6 +2383,18 @@ GIJK_FN void gijk_start(int argument_count, char **arguments, const GijkFunction
     gijk_arguments.words = arguments;
 #endif
     gijk_watch_stack(functions, count);
+}
+// For `gijk test`: which test to run. The test itself sees no arguments.
+GIJK_FN int gijk_test_number(void) {
+    if (gijk_arguments.count < 2) return -1;
+    int number = 0;
+#ifdef _WIN32
+    for (const wchar_t *c = ((wchar_t **)gijk_arguments.words)[1]; *c != 0; ++c) number = number * 10 + (int)(*c - '0');
+#else
+    for (const char *c = ((char **)gijk_arguments.words)[1]; *c != 0; ++c) number = number * 10 + (*c - '0');
+#endif
+    gijk_arguments.count = 1;
+    return number;
 }
 // The exit code of a program that did its work. It is 1 when its output could not be written, such as on a full disk.
 GIJK_FN int gijk_finish(void) {

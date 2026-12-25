@@ -82,6 +82,7 @@ The last line puts `gijk` and `gijk-lsp` into `~/.local/bin`.
 ## Go on
 
 - [Your first hour with Gijk](docs/first-hour.md)
+- [Test your own code](docs/testing.md)
 - [Gijk in VS Code and other editors](docs/editors.md)
 - [Use a C library from Gijk](docs/c-import.md), and [use Gijk from C and C++](docs/c-library.md)
 - [SPEC.md](SPEC.md), the whole language, and [DECISIONS.md](DECISIONS.md), the reasons behind it

@@ -317,7 +317,8 @@ A number that gets too large for its type and a division by zero stop the progra
 
 ## Next
 
+- [Test your own code](testing.md) with `gijk test`.
 - `gijk build words.gijk` makes a program `words` that runs without Gijk.
 - `gijk fmt` puts your files in the standard layout.
 - `gijk check words.gijk` looks for mistakes without running anything.
-- `tests/run/` has 54 small programs to read and change.
+- `tests/run/` has 52 small programs to read and change.

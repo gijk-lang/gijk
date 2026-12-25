@@ -338,6 +338,23 @@ can be given away.
 The tests found an older mistake: a list of a simple enum, such as `[Color.Red]`, did not compile. It works now, and
 `tests/run/55_lists_and_text.gijk` has one.
 
+## Step 4.6: gijk test
+
+| Decision | Reason |
+| --- | --- |
+| A failed check stops its test, like a wrong index does, with the exit code 101. | There is one way to stop, and one form of message with the place. |
+| The three functions of `std.test` are written in Gijk without a body, and the compiler puts the check where the call is. | Only so can the message name the line of the call. No new syntax is needed. |
+| `equal` reads a `String` and a `str` as the same type, like `==`. | `test.equal(tidy(name), "ali")` must work. |
+| `equal` also takes simple enums and handles. | `==` compares them too. |
+| Each file with tests becomes one C program, which gets the number of a test. | A process for each test is cheap this way: the C compiler runs once for each file. |
+| `gijk test` runs the tests of a file only for that file, not again for each file that imports it. | Nobody wants the same test twice. |
+| For a file in a subfolder, imports start in the nearest folder above it where all of them are found, as in the editor. | `tools/words.gijk` can say `import tools.more`, as it does in the program. |
+| A word that is no file or folder is a part of the names of tests. | It needs no option. |
+| Output of a test is only shown when it fails, and at most its last 10,000 bytes. | The summary stays readable. |
+| Without any test, the exit code is 1. | A wrong name in a CI file must not look like success. |
+| There is no time limit. | Nobody can say what is too long for all programs. |
+| The programs 53 to 56 of `tests/run/` became Gijk tests in `tests/std/`. `test_input.py` and `test_files.py` stay. | Those two need a terminal, pipes, rights or a comparison with Python. |
+
 ## Later
 
 - For editors: names that complete while you type, and all uses of a name.

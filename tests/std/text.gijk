@@ -1,0 +1,45 @@
+import std.test
+
+let HELLO = "Салом, дунё! Салом!"
+
+@test
+fn finding():
+    test.equal(HELLO.find("дунё") ?? 99, 12)
+    test.equal(HELLO.find("") ?? 99, 0)
+    test.is_true(HELLO.find("?") == none)
+
+@test
+fn the_start_and_the_end():
+    test.is_true(HELLO.starts_with("Салом"))
+    test.is_true(HELLO.starts_with(HELLO))
+    test.is_true(HELLO.ends_with("Салом!"))
+    test.is_true(not "a".ends_with("ba"))
+    test.is_true("".starts_with(""))
+
+@test
+fn replacing():
+    test.equal(HELLO.replace("Салом", "Hi"), "Hi, дунё! Hi!")
+    test.equal("aaa".replace("aa", "b"), "ba")
+    test.equal("abc".replace("b", ""), "ac")
+    test.equal("".replace("a", "b"), "")
+
+@test
+fn large_and_small_letters():
+    test.equal(HELLO.upper(), "САЛОМ, ДУНЁ! САЛОМ!")
+    test.equal(HELLO.lower(), "салом, дунё! салом!")
+    test.equal("Größe".upper(), "GRÖSSE")
+    test.equal("I".lower(), "i")
+    test.equal("ΣΑΣ ΣΑΣ.".lower(), "σας σας.")
+    test.equal("".upper(), "")
+
+@test
+fn parts():
+    test.equal("  a b\t".trim(), "a b")
+    var words = List<String>.new()
+    for word in " one  two ".split():
+        words.append(word.copy())
+    for part in "1,,2".split(","):
+        words.append(part.copy())
+    for line in "x\ny\n".lines():
+        words.append(line.copy())
+    test.equal(words.join("|"), "one|two|1||2|x|y")

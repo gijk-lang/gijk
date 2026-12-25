@@ -1,0 +1,251 @@
+// How texts become numbers, and numbers become texts.
+import std.test
+
+fn whole(text: str) -> String:
+    let x = text.parse<i64>() catch |e|:
+        return "{e}"
+    return "{x}"
+
+fn real(text: str) -> String:
+    let x = text.parse<f64>() catch |e|:
+        return "{e}"
+    return "{x}"
+
+fn small(text: str) -> String:
+    let x = text.parse<f32>() catch |e|:
+        return "{e}"
+    return "{x}"
+
+fn read_i8(text: str) -> String:
+    let n = text.parse<i8>() catch |e|:
+        return match e:
+            NotNumber(what) -> "not a number: {what}"
+            TooLarge(what) -> "no room for {what}"
+    return "{n}"
+
+fn read_u8(text: str) -> String:
+    let n = text.parse<u8>() catch |e|:
+        return match e:
+            NotNumber(what) -> "not a number: {what}"
+            TooLarge(what) -> "no room for {what}"
+    return "{n}"
+
+fn read_i16(text: str) -> String:
+    let n = text.parse<i16>() catch |e|:
+        return match e:
+            NotNumber(what) -> "not a number: {what}"
+            TooLarge(what) -> "no room for {what}"
+    return "{n}"
+
+fn read_u16(text: str) -> String:
+    let n = text.parse<u16>() catch |e|:
+        return match e:
+            NotNumber(what) -> "not a number: {what}"
+            TooLarge(what) -> "no room for {what}"
+    return "{n}"
+
+fn read_i32(text: str) -> String:
+    let n = text.parse<i32>() catch |e|:
+        return match e:
+            NotNumber(what) -> "not a number: {what}"
+            TooLarge(what) -> "no room for {what}"
+    return "{n}"
+
+fn read_u32(text: str) -> String:
+    let n = text.parse<u32>() catch |e|:
+        return match e:
+            NotNumber(what) -> "not a number: {what}"
+            TooLarge(what) -> "no room for {what}"
+    return "{n}"
+
+fn read_i64(text: str) -> String:
+    let n = text.parse<i64>() catch |e|:
+        return match e:
+            NotNumber(what) -> "not a number: {what}"
+            TooLarge(what) -> "no room for {what}"
+    return "{n}"
+
+fn read_u64(text: str) -> String:
+    let n = text.parse<u64>() catch |e|:
+        return match e:
+            NotNumber(what) -> "not a number: {what}"
+            TooLarge(what) -> "no room for {what}"
+    return "{n}"
+
+fn read_isize(text: str) -> String:
+    let n = text.parse<isize>() catch |e|:
+        return match e:
+            NotNumber(what) -> "not a number: {what}"
+            TooLarge(what) -> "no room for {what}"
+    return "{n}"
+
+fn read_usize(text: str) -> String:
+    let n = text.parse<usize>() catch |e|:
+        return match e:
+            NotNumber(what) -> "not a number: {what}"
+            TooLarge(what) -> "no room for {what}"
+    return "{n}"
+
+// The smallest and the largest value of every type, and one step beyond.
+@test
+fn limits_of_i8():
+    test.equal(read_i8("-128"), "-128")
+    test.equal(read_i8("127"), "127")
+    test.equal(read_i8("-129"), "no room for -129")
+    test.equal(read_i8("128"), "no room for 128")
+
+@test
+fn limits_of_u8():
+    test.equal(read_u8("0"), "0")
+    test.equal(read_u8("255"), "255")
+    test.equal(read_u8("-1"), "no room for -1")
+    test.equal(read_u8("256"), "no room for 256")
+
+@test
+fn limits_of_i16():
+    test.equal(read_i16("-32768"), "-32768")
+    test.equal(read_i16("32767"), "32767")
+    test.equal(read_i16("-32769"), "no room for -32769")
+    test.equal(read_i16("32768"), "no room for 32768")
+
+@test
+fn limits_of_u16():
+    test.equal(read_u16("0"), "0")
+    test.equal(read_u16("65535"), "65535")
+    test.equal(read_u16("-1"), "no room for -1")
+    test.equal(read_u16("65536"), "no room for 65536")
+
+@test
+fn limits_of_i32():
+    test.equal(read_i32("-2147483648"), "-2147483648")
+    test.equal(read_i32("2147483647"), "2147483647")
+    test.equal(read_i32("-2147483649"), "no room for -2147483649")
+    test.equal(read_i32("2147483648"), "no room for 2147483648")
+
+@test
+fn limits_of_u32():
+    test.equal(read_u32("0"), "0")
+    test.equal(read_u32("4294967295"), "4294967295")
+    test.equal(read_u32("-1"), "no room for -1")
+    test.equal(read_u32("4294967296"), "no room for 4294967296")
+
+@test
+fn limits_of_i64():
+    test.equal(read_i64("-9223372036854775808"), "-9223372036854775808")
+    test.equal(read_i64("9223372036854775807"), "9223372036854775807")
+    test.equal(read_i64("-9223372036854775809"), "no room for -9223372036854775809")
+    test.equal(read_i64("9223372036854775808"), "no room for 9223372036854775808")
+
+@test
+fn limits_of_u64():
+    test.equal(read_u64("0"), "0")
+    test.equal(read_u64("18446744073709551615"), "18446744073709551615")
+    test.equal(read_u64("-1"), "no room for -1")
+    test.equal(read_u64("18446744073709551616"), "no room for 18446744073709551616")
+
+@test
+fn limits_of_isize():
+    test.equal(read_isize("-9223372036854775808"), "-9223372036854775808")
+    test.equal(read_isize("9223372036854775807"), "9223372036854775807")
+    test.equal(read_isize("-9223372036854775809"), "no room for -9223372036854775809")
+    test.equal(read_isize("9223372036854775808"), "no room for 9223372036854775808")
+
+@test
+fn limits_of_usize():
+    test.equal(read_usize("0"), "0")
+    test.equal(read_usize("18446744073709551615"), "18446744073709551615")
+    test.equal(read_usize("-1"), "no room for -1")
+    test.equal(read_usize("18446744073709551616"), "no room for 18446744073709551616")
+
+@test
+fn whole_numbers():
+    test.equal(whole(" 42\t"), "42")
+    test.equal(whole("+7"), "7")
+    test.equal(whole("-0"), "0")
+    test.equal(whole("007"), "7")
+    test.equal(whole(""), "\"\" is not a number")
+    test.equal(whole(" "), "\"\" is not a number")
+    test.equal(whole("-"), "\"-\" is not a number")
+    test.equal(whole("+-1"), "\"+-1\" is not a number")
+    test.equal(whole("1 2"), "\"1 2\" is not a number")
+    test.equal(whole("1.5"), "\"1.5\" is not a whole number")
+    test.equal(whole("1e3"), "\"1e3\" is not a whole number")
+    test.equal(whole("2."), "\"2.\" is not a whole number")
+    test.equal(whole("12a"), "\"12a\" is not a number")
+    test.equal(whole("99999999999999999999999a"), "\"99999999999999999999999a\" is not a number")
+    test.equal(whole("1_000"), "\"1_000\" is not a number")
+    test.equal(whole("0x10"), "\"0x10\" is not a number")
+    test.equal(whole("٣"), "\"٣\" is not a number")
+    test.equal(whole("99999999999999999999"), "\"99999999999999999999\" is too large for its type")
+    test.equal(whole("-99999999999999999999"), "\"-99999999999999999999\" is too small for its type")
+    test.equal(whole("éééééééééééééééééééééééééééééééééééééééé"), "\"éééééééééééééééééééééééééééééé\"... is not a number")
+
+@test
+fn numbers_with_a_point():
+    test.equal(real("1.5"), "1.5")
+    test.equal(real(".5"), "0.5")
+    test.equal(real("5."), "5.0")
+    test.equal(real("."), "\".\" is not a number")
+    test.equal(real("-1e-3"), "-0.001")
+    test.equal(real("1E+2"), "100.0")
+    test.equal(real("-0"), "-0.0")
+    test.equal(real("0e999999999999999999999"), "0.0")
+    test.equal(real("1e999"), "\"1e999\" is too large for its type")
+    test.equal(real("-1e999"), "\"-1e999\" is too small for its type")
+    test.equal(real("1e-999"), "0.0")
+    test.equal(real("1e"), "\"1e\" is not a number")
+    test.equal(real("e5"), "\"e5\" is not a number")
+    test.equal(real("1,5"), "\"1,5\" is not a number")
+    test.equal(real("1.2.3"), "\"1.2.3\" is not a number")
+    test.equal(real("nan"), "\"nan\" is not a number")
+    test.equal(real("inf"), "\"inf\" is not a number")
+    test.equal(real("0x1p3"), "\"0x1p3\" is not a number")
+    test.equal(real("1.7976931348623157e308"), "1.7976931348623157e+308")
+    test.equal(real("1.7976931348623159e308"), "\"1.7976931348623159e308\" is too large for its type")
+    test.equal(real("5e-324"), "4.94065645841247e-324")
+    test.equal(real("2e-324"), "0.0")
+    test.equal(real("0.1"), "0.1")
+    test.equal(real("9007199254740993"), "9007199254740992.0")
+    test.equal(real("9007199254740993.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"), "9007199254740994.0")
+    test.equal(real("0.00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001e401"), "1.0")
+    test.equal(real("10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000e-400"), "1.0")
+
+@test
+fn small_floats():
+    test.equal(small("0.1"), "0.1")
+    test.equal(small("3.4028235e38"), "3.4028235e+38")
+    test.equal(small("3.4028236e38"), "\"3.4028236e38\" is too large for its type")
+    test.equal(small("16777217"), "16777216.0")
+    test.equal(small("1e-46"), "0.0")
+
+@test
+fn digits_after_the_point():
+    test.equal(3.14159.fixed(2), "3.14")
+    test.equal(2.5.fixed(0), "2")
+    test.equal(3.5.fixed(0), "4")
+    test.equal(0.125.fixed(2), "0.12")
+    test.equal(1.005.fixed(2), "1.00")
+    test.equal((-0.001).fixed(2), "-0.00")
+    let tenth: f32 = 0.1
+    test.equal(tenth.fixed(10), "0.1000000015")
+    test.equal(1e22.fixed(1), "10000000000000000000000.0")
+    test.equal(5e-324.fixed(1200).len, 1202)
+    test.equal(1e300.fixed(0).len, 301)
+    let zero = 0.0
+    test.equal((1.0 / zero).fixed(2), "inf")
+    test.equal((zero / zero).fixed(1), "nan")
+
+// A float that is shown and parsed again is the same.
+@test
+fn there_and_back() -> void ! Error:
+    var row = Random.seeded(1)
+    for i in 0..2000:
+        let x = (row.float() - 0.5) * try "1e{row.between(-300, 300)}".parse<f64>()
+        test.equal(try "{x}".parse<f64>(), x)
+        let y = f32(row.float())
+        test.equal(try "{y}".parse<f32>(), y)
+
+@test
+fn the_type_comes_from_the_name() -> void ! Error:
+    let last: i64 = try "12".parse()
+    test.equal(last, 12)

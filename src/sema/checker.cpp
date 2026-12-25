@@ -37,6 +37,11 @@ public:
                     break;
                 }
         }
+        for (const FnDecl& f : program_.functions) {
+            if (!f.test || (f.params.empty() && f.type_params.empty() && (types_.shallow(f.result) == type::Void || f.result == type::Error))) continue;
+            const Ast& tree = program_.modules[f.module].ast;
+            diag_.report(msg("E0344"), tree.span(tree.child(signature_of(tree, f.node), 0)), {text(f.name)});
+        }
         defaults();
         finish();
     }
@@ -1459,7 +1464,6 @@ private:
                 if (with.size() < f.type_params.size()) with.push_back(resolver_.type_of(place(), a));
         }
         while (with.size() < f.type_params.size()) with.push_back(types_.new_var(VarKind::Any));
-        for (const TypeId t : with) later(Later::Known, n, t);
 
         // Which argument belongs to which parameter.
         const std::size_t skip = self == kNoNode ? 0 : 1, count = f.params.size();
@@ -1491,7 +1495,19 @@ private:
             return type::Error;
         }
 
+        for (const TypeId t : with) later(Later::Known, n, t);
         if (self != kNoNode) receiver(self, types_.substitute(f.params[0].type, f.type_params, with), text(f.name));
+        if (f.check == Builtin::TestEqual) { // a `String` and a `str` can be equal, so both are read as `str`
+            const TypeId have = base(no_failure(given[0], raw(given[0], type::None)));
+            types_.unify(with[0], is_text(have) ? type::Str : have, at(given[0]));
+            coerce(given[0], types_.shallow(info(given[0]).type), {with[0], {}});
+            later(Later::Equal, n, with[0]);
+            const Want w{with[0], at(given[0])};
+            expr(given[1], &w);
+            return called(n, index, with);
+        }
+        if (f.check == Builtin::TestNear && !types_.unify(with[0], types_.new_var(VarKind::Float), at(n)))
+            diag_.report(msg("E0210"), at(written_args), {"a type such as `f64`", name(with[0])});
         for (std::size_t i = skip; i < count; ++i) {
             ParamDecl& p = f.params[i];
             if (p.inferred) {
@@ -1514,6 +1530,11 @@ private:
             }
             expr(given[i], &w);
         }
+        return called(n, index, with);
+    }
+
+    TypeId called(NodeIdx n, std::uint32_t index, const std::vector<TypeId>& with) {
+        const FnDecl& f = program_.functions[index];
         if (f.infers_result && f.state == FnDecl::State::New) function(index);
         info(n).ref = RefKind::Function;
         info(n).index = index;
