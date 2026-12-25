@@ -2,7 +2,9 @@
 
 What works now. Updated after every step of the Gijk Master Plan v9.1.
 
-**Current step:** 3.4 (check and fix), Phase 3. Gate 3 is open until macOS and Windows have passed. Gates 1 and 2 passed on 25 December 2026.
+**Current step:** Phase 3 is done; next is Phase 4. Gates 1, 2 and 3 passed on 25 December 2026. For Gate 3, the test programs ran
+with the memory sanitizer on Linux, macOS and Windows. The 100,000 generated programs ran on one Linux machine, because CI has no
+Lean; CI repeats the comparison with 150 of them on every system.
 
 ## Works
 
