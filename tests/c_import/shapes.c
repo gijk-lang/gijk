@@ -1,7 +1,7 @@
-#include "shapes.h"
-
+// The headers of the system come first, because shapes.h has a macro `len` that breaks the ones of macOS.
 #include <stdlib.h>
 #include <string.h>
+#include "shapes.h"
 
 struct hidden {
     int n;
