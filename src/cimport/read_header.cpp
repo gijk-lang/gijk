@@ -93,6 +93,10 @@ public:
         flags_ = {"-std=c2x", "-D_DEFAULT_SOURCE"}; // as gijk_rt.h
         flags_.push_back("-I" + (folder.empty() ? "." : folder));
         for (const std::string& f : folders) flags_.push_back("-I" + f);
+#ifdef _WIN32
+        // math.h hides M_PI there until it is asked for. And stdbool.h makes `true` the number 1, although C23 has the word itself.
+        for (const char* f : {"-D_USE_MATH_DEFINES", "-D_STDBOOL", "-D__bool_true_false_are_defined=1"}) flags_.emplace_back(f);
+#endif
 #ifdef __APPLE__
         const char* const sdk = std::getenv("SDKROOT");
         flags_.emplace_back("-isysroot");

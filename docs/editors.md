@@ -6,7 +6,7 @@ You get it together with `gijk`.
 
 ## VS Code
 
-There is no page in the VS Code marketplace yet, so make the extension yourself. You need [Node.js](https://nodejs.org) 20 or
+There is no page in the VS Code marketplace yet, so make the extension yourself. You need [Node.js](https://nodejs.org) 22 or
 newer:
 
 ```
