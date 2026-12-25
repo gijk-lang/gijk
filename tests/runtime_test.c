@@ -49,7 +49,7 @@ static void count_release(void *memory, size_t size, size_t align) {
     gijk_system_release(memory, size, align);
 }
 
-typedef struct Empty {} Empty; // size 0 in gcc and clang
+typedef struct Empty {} Empty; // size 0, but 4 on Windows
 typedef struct Wide {
     alignas(64) unsigned char bytes[64];
 } Wide;
@@ -199,10 +199,12 @@ static void lists(void) {
     TRAPS(List_i64_at(&three, 3, GIJK_HERE), "the index is 3, but there are only 3 items");
     List_i64_release(&three);
 
+#ifndef _WIN32
     static_assert(sizeof(Empty) == 0);
+#endif
     List_Empty e = List_Empty_new(nullptr);
     for (int i = 0; i < 1000; ++i) List_Empty_append(&e, (Empty){}, GIJK_HERE);
-    CHECK(e.len == 1000 && live_blocks == 0);
+    CHECK(e.len == 1000 && live_blocks == (sizeof(Empty) == 0 ? 0 : 1));
     List_Empty_release(&e);
     CHECK(live_blocks == 0 && live_bytes == 0);
 }
