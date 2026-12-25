@@ -1,0 +1,23 @@
+pub fn main():
+    var xs = [5, 3, 8]
+    xs.append(1)
+    print("{xs} {xs.len}")
+    xs[1] = 30
+    xs[0] += 2
+    xs.swap(0, 3)
+    print("{xs}")
+    print("{xs[1..3]} {xs[2..]} {xs[..1]}")
+    let last = xs.pop() ?? 0
+    print("{last} {xs}")
+    match xs.get(9):
+        none -> print("nothing there")
+        x -> print("{x}")
+    print("{xs.get(0) ?? -1}")
+    var copy = xs.copy()
+    copy.clear()
+    copy.append(9)
+    print("{copy} {xs}")
+    while xs.len > 0:
+        let x = xs.pop() ?? 0
+        print("{x}")
+    print("{xs.pop() == none}")

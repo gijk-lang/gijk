@@ -1,0 +1,30 @@
+// Every error can go up through `Error`, as text.
+import std.fs
+
+enum Problem:
+    TooLarge(n: i64)
+
+fn small(n: i64) -> i64 ! Problem:
+    if n > 10:
+        return Problem.TooLarge(n)
+    return n
+
+fn step(which: i64) -> i64 ! Error:
+    if which == 0:
+        return try small(5)
+    if which == 1:
+        return try small(50)
+    if which == 2:
+        return Problem.TooLarge(3)
+    if which == 3:
+        let text = try fs.read_text("no/such/file")
+        return i64(text.len)
+    return Error.{ message: "step {which} is unknown" }
+
+pub fn main() -> void ! Error:
+    for i in 0..4:
+        let n = step(i) catch |e|:
+            print("{i}: {e}")
+            continue
+        print("{i}: {n}")
+    try step(4)

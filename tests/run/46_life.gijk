@@ -1,0 +1,40 @@
+// Conway's game of life on a small board with edges that meet.
+let SIZE: usize = 8
+
+struct Board:
+    cells: List<bool>
+
+    fn get(self: view Board, x: usize, y: usize) -> bool:
+        return self.cells[(y % SIZE) * SIZE + x % SIZE]
+
+    fn next(self: view Board) -> Board:
+        var cells = List<bool>.with_capacity(SIZE * SIZE)
+        for y in 0..SIZE:
+            for x in 0..SIZE:
+                var near = 0
+                for dy in 0..3:
+                    for dx in 0..3:
+                        if (dx != 1 or dy != 1) and self.get(x + dx + SIZE - 1, y + dy + SIZE - 1):
+                            near += 1
+                cells.append(near == 3 or near == 2 and self.get(x, y))
+        return Board.{ cells: cells }
+
+    fn show(self: view Board):
+        for y in 0..SIZE:
+            var line = String.new()
+            for x in 0..SIZE:
+                if self.get(x, y):
+                    line.push("#")
+                else:
+                    line.push(".")
+            print("{line}")
+
+pub fn main():
+    var board = Board.{ cells: [] }
+    for y in 0..SIZE:
+        for x in 0..SIZE:
+            let glider = y == 0 and x == 1 or y == 1 and x == 2 or y == 2 and x < 3
+            board.cells.append(glider)
+    for _ in 0..4:
+        board = board.next()
+    board.show()

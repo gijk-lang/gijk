@@ -1,0 +1,7 @@
+Pair.{ first: 1, second: "one" } one
+0.5 Pair.{ first: "half", second: 0.5 }
+5 [4]
+b 1
+7
+a
+Pair.{ first: "three", second: 3 }

@@ -1,0 +1,11 @@
+enum AppError:
+    Broken(what: String, code: i64)
+
+fn run(n: i64) -> void ! AppError:
+    if n == 2:
+        return AppError.Broken("pipe", n)
+    print("{n} is fine")
+
+pub fn main() -> void ! AppError:
+    for i in 0..5:
+        try run(i)

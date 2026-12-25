@@ -1,0 +1,6 @@
+fn average(sum: i64, count: i64) -> i64:
+    return sum / count
+
+pub fn main():
+    print("{average(10, 4)}")
+    print("{average(10, 0)}")

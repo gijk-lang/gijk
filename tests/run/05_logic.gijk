@@ -1,0 +1,10 @@
+fn say(name: str, answer: bool) -> bool:
+    print("asked {name}")
+    return answer
+
+pub fn main():
+    print("{say("a", false) and say("b", true)}")
+    print("{say("c", true) or say("d", true)}")
+    print("{not say("e", true)}")
+    if say("f", true) and not say("g", false) and 3 > 2:
+        print("all")

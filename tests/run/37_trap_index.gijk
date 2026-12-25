@@ -1,0 +1,6 @@
+fn third(xs: view List<i64>) -> i64:
+    return xs[2]
+
+pub fn main():
+    print("{third([1, 2, 3])}")
+    print("{third([1, 2])}")

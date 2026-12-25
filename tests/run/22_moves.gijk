@@ -1,0 +1,36 @@
+// The same variable moves on some paths only.
+fn keep(s: String, n: i64) -> i64:
+    return n + i64(s.len)
+
+fn paths(n: i64) -> i64:
+    let s = "text {n}"
+    var total = 0
+    if n % 2 == 0:
+        total += keep(s, 10)
+    else if n % 3 == 0:
+        total += 1
+    else:
+        let t = s
+        total += i64(t.len)
+    return total
+
+fn again() -> String:
+    var s: String = "start"
+    for i in 0..3:
+        let old = s
+        s = "{old}.{i}"
+    return s
+
+fn late(n: i64) -> String:
+    let s: String
+    if n > 0:
+        s = "plus"
+    else:
+        s = "minus"
+    return s
+
+pub fn main():
+    for n in 0..5:
+        print("{paths(n)}")
+    print("{again()}")
+    print("{late(1)} {late(-1)}")

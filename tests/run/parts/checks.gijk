@@ -1,0 +1,2 @@
+pub fn minus_one(n: usize) -> usize:
+    return n - 1

@@ -1,0 +1,17 @@
+// Every kind of whole number, at its limits.
+pub fn main():
+    let a: i8 = -128
+    let b: i16 = -32768
+    let c: i32 = -2147483648
+    let d: i64 = -9223372036854775808
+    let e: u8 = 255
+    let f: u16 = 65535
+    let g: u32 = 4294967295
+    let h: u64 = 18446744073709551615
+    print("{a} {b} {c} {d}")
+    print("{e} {f} {g} {h}")
+    print("{7 / 2} {-7 / 2} {7 % 3} {-7 % 3}")
+    let x = 6
+    print("{x & 3} {x | 9} {x ^ 5} {~x} {x << 3} {x >> 1}")
+    print("{e +% 1} {a -% 1} {f *% f}")
+    print("{0xFF} {0b1010} {1_000_000}")

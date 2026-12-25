@@ -1,0 +1,45 @@
+// A value that can hold lists of itself, written as JSON.
+enum Json:
+    Null
+    Bool(b: bool)
+    Number(n: f64)
+    Text(s: String)
+    Items(list: List<Json>)
+    Object(fields: List<(String, Json)>)
+
+fn write(value: view Json, out: inout String):
+    match value:
+        Null -> out.push("null")
+        Bool(b) -> out.push("{b}")
+        Number(n) -> out.push("{n}")
+        Text(s) -> out.push("\"{s}\"")
+        Items(list):
+            out.push("[")
+            var first = true
+            for item in list:
+                if not first:
+                    out.push(",")
+                first = false
+                write(item, inout out)
+            out.push("]")
+        Object(fields):
+            out.push("{{")
+            for i in 0..fields.len:
+                if i > 0:
+                    out.push(",")
+                let (name, field) = view fields[i]
+                out.push("\"{name}\":")
+                write(field, inout out)
+            out.push("}}")
+
+pub fn main():
+    let value = Json.Object([
+        ("name", Json.Text("gijk")),
+        ("tags", Json.Items([Json.Text("fast"), Json.Null, Json.Bool(true)])),
+        ("size", Json.Number(1.5)),
+    ])
+    var out = String.new()
+    write(value, inout out)
+    print("{out}")
+    let copy = value.copy()
+    print("{copy}")

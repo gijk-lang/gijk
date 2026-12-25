@@ -1,0 +1,5 @@
+import parts.checks
+
+pub fn main():
+    print("{checks.minus_one(1)}")
+    print("{checks.minus_one(0)}")

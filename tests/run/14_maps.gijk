@@ -1,0 +1,23 @@
+fn total(m: view Map<String, i64>) -> i64:
+    var sum = 0
+    for (_, n) in m:
+        sum += n
+    return sum
+
+pub fn main():
+    var ages = Map<String, i64>.new()
+    print("{ages.insert("Ada", 36) == none}")
+    print("{ages.insert("Bo", 7) ?? -1}")
+    print("{ages.insert("Ada", 37) ?? -1}")
+    ages.add("Bo", 3)
+    ages.add("Cy", 1)
+    print("{ages.get("Bo") ?? 0} {ages.get("Dee") ?? 0} {ages.contains("Cy")}")
+    print("{ages.len} {total(ages)}")
+    print("{ages.remove("Ada") ?? 0} {ages.remove("Ada") ?? 0} {ages.len}")
+    if ages.get("Bo") != none:
+        print("Bo is there")
+    for i in 0..1000:
+        ages.add("key{i % 100}", i)
+    print("{ages.len} {total(ages)} {ages.get("key42") ?? 0}")
+    ages.clear()
+    print("{ages} {ages.len}")

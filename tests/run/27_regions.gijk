@@ -1,0 +1,24 @@
+// Many small values end at once with their region.
+fn sum_of_words(text: str) -> usize:
+    var sum = 0
+    region r:
+        var words = List<String>.new() using r
+        for word in text.split():
+            words.append(word.copy() using r)
+        for word in words:
+            sum += word.len
+        var counts = Map<String, i64>.new() using r
+        for i in 0..200:
+            counts.add("k{i % 50}", 1)
+        sum += counts.len
+        let joined = "{sum} and {words.len}" using r
+        print("{joined}")
+    return sum
+
+pub fn main():
+    print("{sum_of_words("one two three")}")
+    region r:
+        for round in 0..3:
+            let xs = List<i64>.with_capacity(1000) using r
+            print("{round} {xs.len}")
+            r.reset()

@@ -1,0 +1,7 @@
+pub fn main():
+    var n: i32 = 1
+    for i in 0..40:
+        if i % 10 == 0:
+            print("{i}: {n}")
+        n =
+            n * 2

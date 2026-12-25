@@ -231,6 +231,20 @@ private:
             if (may_stop(c)) return true;
         return false;
     }
+    // Gives the same value whatever other code does.
+    bool constant_code(NodeIdx n) const {
+        n = peel(n);
+        switch (ast().kind(n)) {
+        case NodeKind::Number: case NodeKind::Literal: case NodeKind::RawText: return true;
+        case NodeKind::Text: return ast().children(n).size() == 1;
+        case NodeKind::Name: {
+            if (info(n).ref == RefKind::Const) return true;
+            const LocalVar& l = out_.locals[info(n).index];
+            return info(n).ref == RefKind::Local && !l.changes && !is_ref(l.type);
+        }
+        default: return false;
+        }
+    }
     static bool is_comparison(Tok op) {
         return op == Tok::EqualEqual || op == Tok::BangEqual || op == Tok::Less || op == Tok::LessEqual ||
                op == Tok::Greater || op == Tok::GreaterEqual;
@@ -281,14 +295,15 @@ private:
     std::vector<ExprIdx> in_order(const std::vector<Step>& steps) {
         std::vector<ExprIdx> done;
         for (std::size_t i = 0; i < steps.size(); ++i) {
-            bool effect = false, stops = false;
+            bool effect = false, stops = false, reads = false;
             for (std::size_t j = i + 1; j < steps.size(); ++j) {
                 effect = effect || !simple(steps[j].first);
                 stops = stops || may_stop(steps[j].first);
+                reads = reads || !constant_code(steps[j].first);
             }
             ExprIdx e = steps[i].second();
             const NodeIdx n = steps[i].first;
-            if (effect || (stops && (!simple(n) || may_stop(n)))) e = settle(e);
+            if (effect || (stops && may_stop(n)) || ((stops || reads) && !simple(n))) e = settle(e);
             done.push_back(e);
         }
         return done;
@@ -518,11 +533,24 @@ private:
             const std::uint32_t r = hidden("result", result, s, false);
             init(r, raw(c), s);
             branch(negate(make(Op::IsOk, type::Bool, s, local(r, s)), s), raw_block([&] {
-                leave_function(make(Op::Err, returned(), s, move(make(Op::ErrValue, types_.arg(result, 1), s, local(r, s)), s)), s);
+                ExprIdx e = move(make(Op::ErrValue, types_.arg(result, 1), s, local(r, s)), s);
+                if (info(n).index == 1) e = general_error(e, s);
+                leave_function(make(Op::Err, returned(), s, e), s);
             }), kNone, s);
             return good_value(r, result, s);
         }
         }
+    }
+    // The text of an error becomes the message of an `Error`, and the old error ends.
+    ExprIdx general_error(ExprIdx e, Span s) {
+        const TypeId t = expr(e).type;
+        const std::uint32_t old = hidden("error", t, s, true), message = hidden("message", type::String, s, true);
+        init(old, e, s);
+        init(message, make_with(Op::Builtin, type::String, s, {}, static_cast<std::uint32_t>(Builtin::New)), s);
+        const ExprIdx seen = types_.view(t) == t ? read(local(old, s), s) : make(Op::View, types_.view(t), s, local(old, s));
+        show(make(Op::Inout, types_.make(TypeKind::Inout, {type::String}), s, local(message, s)), seen, s);
+        if (needs_drop(t)) drop(old, s);
+        return make_with(Op::Struct, fn_->error, s, {move(local(message, s), s)});
     }
     ExprIdx move(ExprIdx p, Span s) { return read(p, s); }
     ExprIdx good_value(std::uint32_t r, TypeId result, Span s) {
@@ -534,17 +562,45 @@ private:
         return fn_->error == type::None ? fn_->result : types_.make(TypeKind::Result, {fn_->result, fn_->error});
     }
 
+    // Code that runs only sometimes. It may stand inside an expression when it needs no statement.
+    struct Later {
+        ExprIdx value;
+        std::vector<StmtIdx> statements;
+        Scope scope;
+    };
+    Later value_later(NodeIdx n) {
+        Later out{kNone, {}, {Scope::Kind::Block}};
+        const bool outer_keep = std::exchange(keep_, false);
+        std::vector<StmtIdx>* const outer = std::exchange(list_, &out.statements);
+        scopes_.push_back({Scope::Kind::Block});
+        out.value = value(n);
+        out.scope = std::move(scopes_.back());
+        scopes_.pop_back();
+        list_ = outer;
+        keep_ = outer_keep;
+        return out;
+    }
+    BlockIdx finish_later(const Later& later, ExprIdx target, Span s) {
+        const BlockIdx b = raw_block([&] {
+            assign(target, later.value, s);
+            drops(later.scope, s);
+        });
+        out_.blocks[b].insert(out_.blocks[b].begin(), later.statements.begin(), later.statements.end());
+        return b;
+    }
+
     ExprIdx binary(NodeIdx n) {
         const Span s = at(n);
         const NodeIdx l = ast().child(n, 0), r = ast().child(n, 1);
         const Tok op = ast().op(n);
         if (op == Tok::KwAnd || op == Tok::KwOr) {
             const ExprIdx a = value(l);
-            if (simple(r)) return make(op == Tok::KwAnd ? Op::And : Op::Or, type::Bool, s, a, value(r));
+            const Later later = value_later(r);
+            if (later.statements.empty()) return make(op == Tok::KwAnd ? Op::And : Op::Or, type::Bool, s, a, later.value);
             const std::uint32_t t = temporary("both", type::Bool, s);
             init(t, a, s);
             const ExprIdx known = make(Op::Copy, type::Bool, s, local(t, s));
-            const BlockIdx more = block([&] { assign(local(t, s), value(r), at(r)); }, at(r));
+            const BlockIdx more = finish_later(later, local(t, s), at(r));
             branch(op == Tok::KwAnd ? known : negate(known, s), more, kNone, s);
             return make(Op::Copy, type::Bool, s, local(t, s));
         }
@@ -713,17 +769,15 @@ private:
             branch(negate(make(Op::IsSome, type::Bool, s, from), s), raw_block([&] { statement(r); }), kNone, s);
             return read(part(), s);
         }
-        if (simple(r) && result == inner && program_.is_copy(result)) {
-            if (may_stop(r)) from = settle_place(from);
-            return make(Op::OrElse, result, s, from, value(r));
-        }
-        from = settle_place(from);
+        if (!simple(r) || may_stop(r) || result != inner || !program_.is_copy(result)) from = settle_place(from);
+        const Later later = value_later(r);
+        if (later.statements.empty() && result == inner && program_.is_copy(result)) return make(Op::OrElse, result, s, from, later.value);
         const std::uint32_t t = temporary("value", result, s);
         declare(t, s);
         const BlockIdx yes = raw_block([&] {
             assign(local(t, s), result == optional ? read(from, s) : convert(read(part(), s), result), s);
         });
-        const BlockIdx no = block([&] { assign(local(t, s), value(r), at(r)); }, at(r));
+        const BlockIdx no = finish_later(later, local(t, s), at(r));
         branch(make(Op::IsSome, type::Bool, s, from), yes, no, s);
         return read(local(t, s), s);
     }
@@ -1026,8 +1080,9 @@ private:
         case NodeKind::Return: {
             const NodeIdx v = ast().child(n, 0);
             if (v == kNoNode) return leave_function(kNone, s);
-            const bool fails = info(n).index == 1;
+            const bool fails = info(n).index != 0;
             ExprIdx e = value(v);
+            if (info(n).index == 2) e = general_error(e, s);
             if (type_of(v) == type::Never || expr(e).type == type::Void) {
                 discard(e, s);
                 e = kNone;

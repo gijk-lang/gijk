@@ -1,0 +1,6 @@
+at 2
+true 1
+42 none
+nobody Ada
+User.{ name: "Ada", boss: none } User.{ name: "Bo", boss: "Ada" }
+y

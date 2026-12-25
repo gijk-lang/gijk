@@ -1,0 +1,2 @@
+stopped: a number is divided by zero
+  --> 39_trap_divide.gijk:2

@@ -1,0 +1,17 @@
+pub fn main():
+    var s = "héllo"
+    print("{s.len} {s}")
+    let owned: String = "a"
+    var t = owned.copy()
+    t.push("b")
+    t.push("{1 + 1}")
+    print("{t} {t == "ab2"} {t < "b"} {owned}")
+    print("[{"  spaces  ".trim()}]")
+    print("{"needle in hay".contains("in")} {"abc".contains("x")}")
+    print("{"hello"[1..3]} {"hello"[3..]}")
+    print("quote \" slash \\ tab\tend {{braces}}")
+    print("??= ??/ %d %s")
+    for part in "a,b,,c".split(","):
+        print("<{part}>")
+    for line in "one\ntwo\r\n\nthree".lines():
+        print("<{line}>")

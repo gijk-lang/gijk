@@ -268,6 +268,8 @@ void Resolver::declare_all(std::uint32_t module) {
             s.name = tree.name(tree.child(n, 1));
             s.pub = pub;
             s.params = generics(module, tree.child(n, 2));
+            if (program_.modules[module].is_std && names_.text(s.name) == "Error")
+                program_.general_error = static_cast<std::uint32_t>(program_.structs.size());
             program_.structs.push_back(std::move(s));
             declare(module, tree.child(n, 1), with(RefKind::Type, program_.structs.size() - 1));
             break;

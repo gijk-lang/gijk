@@ -91,6 +91,19 @@ An unknown attribute is an error. A package cannot define new ones.
 | Run-time dispatch | `any Contract` |
 | C only | `rawptr`, `c_int`, `c_str`; for sandboxed libraries `Sandbox`, `BoxPtr`, `Unchecked<T>` from `std.sandbox` |
 
+### `Error`, the general error type
+
+`Error` is a struct of the standard library with one field, `message: String`. No keyword or grammar belongs to it.
+
+- In a function that returns `T ! Error`, `try` may pass on every other error type. The same holds for `return` with a value of
+  a type that some function names after `!`.
+- Going up, the error becomes text: `FileError.NotFound(path: "a.txt")` is then the message, and the old value ends.
+- It never goes the other way: an `Error` does not turn back into a `FileError`.
+- It is meant for `main` and for scripts. A library names its own error type, so that callers can tell its errors apart.
+
+An error that leaves `main` is shown as `error: ` and its text, and the program ends with exit code 1. A stop, such as a bad
+index, ends it with exit code 101.
+
 ## 3.5 Core library contracts
 
 ```gijk

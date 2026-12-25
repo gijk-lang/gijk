@@ -1,0 +1,26 @@
+// Everything happens from left to right.
+fn say(n: i64) -> i64:
+    print("{n}")
+    return n
+
+fn three(a: i64, b: i64, c: i64) -> i64:
+    return a * 100 + b * 10 + c
+
+struct P:
+    x: i64
+    y: i64
+
+fn change(x: inout i64) -> i64:
+    x += 1
+    return x
+
+pub fn main():
+    print("= {three(say(1), say(2), say(3))}")
+    print("= {say(4) - say(5) * say(6)}")
+    let p = P.{ y: say(7), x: say(8) }
+    print("= {p}")
+    var n = 1
+    let sum = n + change(inout n) + n
+    print("= {sum}")
+    let xs = [say(9), n, change(inout n), n]
+    print("= {xs}")

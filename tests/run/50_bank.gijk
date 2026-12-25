@@ -1,0 +1,60 @@
+// A bit of everything.
+enum BankError:
+    NoAccount(name: String)
+    TooLittle(missing: i64)
+
+struct Account:
+    owner: String
+    cents: i64
+    history: List<Entry> = List<Entry>.new()
+
+enum Entry:
+    In(cents: i64)
+    Out(cents: i64, to: String)
+
+struct Bank:
+    accounts: Map<String, Account>
+
+    fn open(self: inout Bank, name: str, cents: i64):
+        self.accounts.insert(name.copy(), Account.{ owner: name.copy(), cents: cents })
+
+    fn move_money(self: inout Bank, from_name: str, to_name: str, cents: i64) -> void ! BankError:
+        if not self.accounts.contains(to_name):
+            return BankError.NoAccount(to_name.copy())
+        match self.accounts.get_mut(from_name):
+            none:
+                return BankError.NoAccount(from_name.copy())
+            account:
+                if account.cents < cents:
+                    return BankError.TooLittle(cents - account.cents)
+                account.cents -= cents
+                account.history.append(Entry.Out(cents, to_name.copy()))
+        match self.accounts.get_mut(to_name):
+            none -> print("cannot be")
+            account:
+                account.cents += cents
+                account.history.append(Entry.In(cents))
+
+fn money(cents: i64) -> String:
+    let rest = cents % 100
+    if rest < 10:
+        return "{cents / 100}.0{rest}"
+    return "{cents / 100}.{rest}"
+
+fn run(bank: inout Bank) -> void ! BankError:
+    try bank.move_money("Ada", "Bo", 1250)
+    try bank.move_money("Bo", "Cy", 5)
+    try bank.move_money("Bo", "Ada", 999_999)
+
+pub fn main() -> void ! Error:
+    var bank = Bank.{ accounts: Map<String, Account>.new() }
+    bank.open("Ada", 10_000)
+    bank.open("Bo", 0)
+    bank.open("Cy", 1)
+    run(inout bank) catch |e|:
+        print("stopped: {e}")
+    for name in ["Ada", "Bo", "Cy"]:
+        match bank.accounts.get(name):
+            none -> print("lost {name}")
+            a -> print("{a.owner} {money(a.cents)} {a.history}")
+    try bank.move_money("Ada", "Dee", 1)
