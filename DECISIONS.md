@@ -185,14 +185,16 @@ Choices where the plan says nothing:
 
 ## Later
 
-- Arguments of the command line, and input from the keyboard, for programs.
-- On Windows, set the console to UTF-8.
-
-- Turn text into numbers. The plan has no function for it.
-
+- New in the plan, all as library functions of SPEC 3.5: input, numbers, time and random (step 4.4), files, lists, text and
+  sets (4.5), `gijk test` (4.6), scripts and project tools (5.6), and debugging in VS Code (5.7). Step 4.4 also makes Windows
+  use UTF-8 for the console, the arguments and file paths. The flagship replacement is now step 4.7.
 - Look again at attributes on functions inside a struct if real code, such as the standard library, shows that the extra
   function is awkward.
 - Colours in terminal output.
 - Warn about invisible characters that reorder text in comments and strings.
 - `README.md` still describes v8.2: `Handle<T, r>`, `! Async`, and "Zero-Cost C FFI". Update it to v9.1.
 - `CONTRIBUTING.md`: add the line from plan section 2.8 about the limit of 40 reserved words.
+- After 1.0: a Gijk library for building web pages, with no new grammar. Look at it again if browsers give WebAssembly direct
+  access to the page. Until then the page stays in HTML and JavaScript, and Gijk does the heavy work through WebAssembly,
+  from Phase 5.
+- Phase 3: run the test programs with the memory sanitizer (ASan) on Windows too. Today only Linux and macOS do.
