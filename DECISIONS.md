@@ -104,7 +104,38 @@ Choices where the plan says nothing:
 | Exit codes: 0 fine, 1 errors or files that would change, 2 wrong use. | Scripts and CI can tell them apart. |
 | E0127: `none -> return x` gets its own message. | The grammar allows only a value after `->`, and `return` there is an easy mistake. |
 
+## Step 2.1: Names and types
+
+**Open question for the maintainer:** some examples of the plan write `! Error`, a type that fits every error, but no section
+defines it. Until it is decided, `Error` is an unknown name, and a function names its own error type, such as `FileError`.
+
+Choices where the plan says nothing:
+
+| Decision | Reason |
+| :--- | :--- |
+| A number that nothing decides is `i64`, or `f64` with a `.`. | Large enough for everyday work, and the word-count example uses `i64`. |
+| The type of a literal may be decided later: `var t = 0` becomes `u8` when a `u8` is added to it. | Without this, simple loops over `u8` or `f32` need type notes. |
+| `print(5 * x)` with `x: f64` works, but a variable that was set to `5` never becomes a float. | A literal has no type of its own, a variable has. |
+| A text literal in a list, a map or an open `?T` is a `String`; otherwise it is a `str`. | Views may not be stored in containers. |
+| A private function without `->` gets its result type from its `return` lines. | The reference program in SPEC 3.6 needs it. |
+| A parameter without a type looks at containers (`view T`) and texts (`str`). The first call decides. | "Reading needs no mark" (plan 2.6). |
+| `self` without a type is `view` of the struct. | The most common case, and it follows the rule above. |
+| `view i64` is the same type as `i64`, and so for all numbers, `bool` and `str`. | Looking at a number and copying it cannot be told apart. |
+| A new local cannot have the name of another local that can still be used. | Avoids mistakes that Python users know well. |
+| `try` needs exactly the error type of the function. | No hidden conversions. |
+| An error that is not handled is E0214, also when the result is not used. | An error should never disappear silently. |
+| Reading an element with `[ ]` needs `usize`; a `for` over `0..xs.len` gives it. | No implicit conversions between number types (plan 2.6). |
+| In a pattern, a name after `none` holds the value inside the optional. | The reference program in SPEC 3.6 needs it. |
+| `match` on a variable gives views of its parts; on a new value, the parts themselves. | Nothing moves out of a variable by accident. |
+| `==` and `<` work on texts and floats. Structs and lists need `Eq` from step 5.2. | Comparing text is stage 1. Floats compare as in C and Python. |
+| `import a.b` reads `a/b.gijk` next to the main file. Files may import each other. | The simplest rule until packages exist. |
+| `FileError` has the cases `NotFound`, `NotAllowed`, `NotText` and `Failed`, each with `path`. | The plan uses the type but does not list its cases. |
+| `usize` and `isize` literals may use 64 bits. | 32-bit targets come in Phase 5. |
+| Codes E0201 to E0299 belong to names and types. | E0301 to E0305 are the five memory rules. |
+
 ## Later
+
+- Turn text into numbers. The plan has no function for it.
 
 - Look again at attributes on functions inside a struct if real code, such as the standard library, shows that the extra
   function is awkward.

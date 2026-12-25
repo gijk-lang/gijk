@@ -62,7 +62,7 @@ Args         := [ Ident "=" ] Expr { "," [ Ident "=" ] Expr }      Inits := Iden
 - A newline ends a statement, unless a `(`, `[` or `.{` is open, the line ends with an operator or comma, or the next line starts with `.`.
 - `:` blocks use spaces, never tabs. Inside `( )`, `[ ]` or `{ }`, only `{ }` blocks are allowed. One file uses one style, but `{ }` after `catch` and in closures is allowed in both; `gijk fmt` writes `:` blocks.
 - `<` with no space before it opens type arguments: `List<f32>`. A comparison has spaces: `a < b`. This removes C++'s template ambiguity.
-- `{expr}` inside `"..."` inserts a value, `{{` and `}}` are plain braces, and `r"..."` is raw text.
+- `{expr}` inside `"..."` inserts a value, `{{` and `}}` are plain braces, and `r"..."` is raw text. The codes in `"..."` are `\n`, `\t`, `\r`, `\0`, `\"` and `\\`; any other `\` is an error.
 - Enum cases start with a capital letter, and names bound by a pattern start with a small one. The compiler enforces this, so a typo in a case name is an error.
 - `not` before a comparison needs `( )`: `not (a == b)` or `(not a) == b`. Without them it is an error, because Python reads `not a == b` in another way than the grammar does.
 - Comments are `// line` and nested `/* block */`.

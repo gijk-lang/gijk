@@ -1,0 +1,76 @@
+import std.fs
+
+let LIMIT: i64 = 10 * 100
+
+struct Point:
+    x: i64
+    y: i64 = 0
+
+    fn sum(self: view Point) -> i64:
+        return self.x + self.y
+
+    fn move_by(self: inout Point, dx: i64):
+        self.x += dx
+
+    pub fn new(x: i64) -> Point:
+        return Point.{ x: x }
+
+enum Shape:
+    Circle(r: f64)
+    Rect(w: f64, h: f64)
+    Empty
+
+enum MyError:
+    Bad(line: u32)
+    Io
+
+fn area(s: view Shape) -> f64:
+    return match s:
+        Circle(r) -> 3.14 * r * r
+        Rect(w, h) -> w * h
+        Empty -> 0
+
+fn first<T>(xs: view List<T>) -> ?view T:
+    return xs.get(0)
+
+fn risky(n: i64) -> i64 ! MyError:
+    if n > LIMIT:
+        return MyError.Bad(3)
+    return n * 2
+
+fn scale(xs, f):
+    var out = []
+    for x in xs:
+        out.append(x * f)
+    return out
+
+fn count_words(path) -> Map<String, i64> ! FileError:
+    var counts = Map<String, i64>.new()
+    let text = try fs.read_text(path)
+    for line in text.lines():
+        for word in line.split():
+            counts.add(word, 1)
+    return counts
+
+fn best(xs: view List<i64>) -> ?usize:
+    var b = none
+    for i in 0..xs.len:
+        if b == none or xs[i] > xs[b]:
+            b = i
+    return b
+
+pub fn main() -> void ! FileError:
+    var p = Point.new(3)
+    p.move_by(4)
+    print("sum {p.sum()}")
+    let xs = scale([1, 2, 3], 2.5)
+    print("{xs}")
+    print("{area(Shape.Circle(1.5))}")
+    let r = risky(5) catch |e| 0
+    let q = first(xs) ?? 0
+    print("{r} {q}")
+    if best([3, 9, 2]) != none:
+        print("ok")
+    for (word, n) in try count_words("book.txt"):
+        if n > 100:
+            print("{word}: {n}")
