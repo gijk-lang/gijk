@@ -1,0 +1,92 @@
+// Packs and unpacks bytes with zlib: once in one call, and once with a z_stream.
+@c_import("zlib.h")
+extern "C":
+    fn compressBound(sourceLen: uLong) -> uLong
+    fn compress(dest: rawptr, destLen: rawptr, source: rawptr, sourceLen: uLong) -> c_int
+    fn uncompress(dest: rawptr, destLen: rawptr, source: rawptr, sourceLen: uLong) -> c_int
+    fn crc32(crc: uLong, buf: rawptr, len: uInt) -> uLong
+    fn zlibVersion() -> c_str
+    fn inflateInit_(strm: rawptr, version: c_str, stream_size: c_int) -> c_int
+    fn inflate(strm: rawptr, flush: c_int) -> c_int
+    fn inflateEnd(strm: rawptr) -> c_int
+
+enum ZipError:
+    Damaged
+    TooLarge
+
+fn zeros(n: usize) -> List<u8>:
+    var out = List<u8>.with_capacity(n)
+    for i in 0..n:
+        out.append(0)
+    return out
+
+fn first(items: view [u8], n: usize) -> List<u8>:
+    return items[0..n].copy()
+
+// `out` has the size that compressBound asks for, and `size` says so.
+@trusted
+fn pack(data: view [u8]) -> List<u8> ! ZipError:
+    var size = compressBound(uLong(data.len))
+    var out = zeros(usize(size))
+    if compress(rawptr(inout out), rawptr(inout size), rawptr(view data), uLong(data.len)) != Z_OK:
+        return ZipError.TooLarge
+    return first(out, usize(size))
+
+// uncompress writes at most `size` bytes, and `out` is that long.
+@trusted
+fn unpack(data: view [u8], limit: usize) -> List<u8> ! ZipError:
+    var out = zeros(limit)
+    var size = uLong(limit)
+    let status = uncompress(rawptr(inout out), rawptr(inout size), rawptr(view data), uLong(data.len))
+    if status == Z_BUF_ERROR:
+        return ZipError.TooLarge
+    if status != Z_OK:
+        return ZipError.Damaged
+    return first(out, usize(size))
+
+// The same with a struct of zlib. Both lists stay where they are until inflateEnd.
+@trusted
+fn unpack_stream(data: view [u8], limit: usize) -> List<u8> ! ZipError:
+    var out = zeros(limit)
+    var s: z_stream = .{ next_in: rawptr(view data), avail_in: uInt(data.len) }
+    s.next_out = rawptr(inout out)
+    s.avail_out = uInt(limit)
+    if inflateInit_(rawptr(inout s), ZLIB_VERSION, 112) != Z_OK:
+        return ZipError.TooLarge
+    let status = inflate(rawptr(inout s), Z_FINISH)
+    let size = usize(s.total_out)
+    inflateEnd(rawptr(inout s))
+    if status != Z_STREAM_END:
+        return ZipError.Damaged
+    return first(out, size)
+
+// crc32 only reads.
+@trusted
+fn checksum(data: view [u8]) -> u64:
+    return u64(crc32(0, rawptr(view data), uInt(data.len)))
+
+// The text of zlibVersion is a part of the library.
+@trusted
+fn version() -> String:
+    return zlibVersion().text() ?? "unknown"
+
+fn show(data: view [u8], limit: usize):
+    let out = unpack(data, limit) catch |e|:
+        print("{e}")
+        return
+    print("{out.len} bytes")
+
+pub fn main() -> void ! ZipError:
+    var data: List<u8> = []
+    for i in 0..10000:
+        data.append(u8(i % 7))
+    let small = try pack(data)
+    print("smaller: {small.len < 100}")
+    let back = try unpack(small, 10000)
+    print("the same: {checksum(back) == checksum(data)}")
+    let again = try unpack_stream(small, 10000)
+    print("the same: {again.len} {checksum(again) == checksum(data)}")
+    print("known: {checksum([49, 50, 51]) == 2286445522}")
+    print("known: {version() == ZLIB_VERSION}")
+    show(small, 10)
+    show([1, 2, 3], 10)

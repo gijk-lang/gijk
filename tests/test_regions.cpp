@@ -356,7 +356,7 @@ void last_check() {
 
 void fixes() {
     const auto fixed = [](const std::string& text) {
-        const auto out = verify::fix("main.gijk", text, [](const std::string&) { return std::nullopt; });
+        const auto out = verify::fix("main.gijk", text, [](const std::string&) { return std::nullopt; }, nullptr);
         if (out) CHECK_SAME(verified(*out).shown, ""); // what it writes always passes
         return out.value_or("no");
     };

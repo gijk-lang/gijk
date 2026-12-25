@@ -12,6 +12,6 @@ namespace gijk {
 // Reads the program that starts in `main`, with all its imports, and checks names and types.
 // Without errors in `diag`, every type in the result is known. Needs `pub fn main()` when `needs_main` is set.
 Program analyze(SourceManager& sources, FileId main, Interner& names, DiagnosticEngine& diag, FileReader read,
-                bool needs_main);
+                bool needs_main, HeaderReader read_header = nullptr);
 
 } // namespace gijk

@@ -725,7 +725,8 @@ private:
         const auto index = static_cast<std::uint32_t>(b);
         std::vector<Step> steps;
         const NodeIdx c = ast().child(n, 0);
-        const bool on_type = b == Builtin::New || b == Builtin::WithCapacity || b == Builtin::ReadFile;
+        const bool on_type = b == Builtin::New || b == Builtin::WithCapacity || b == Builtin::ReadFile ||
+                             b == Builtin::RawOf || b == Builtin::RawNull;
         if (!on_type) {
             const NodeIdx self = ast().child(c, 0);
             // A plain value is its own copy.
@@ -1297,7 +1298,10 @@ private:
 std::vector<Function> lower(Program& program, const SourceManager& sources, const Interner& names) {
     std::vector<Function> out;
     Lowerer lowerer(program, sources, names);
-    for (std::uint32_t i = 0; i < program.functions.size(); ++i) out.push_back(lowerer.run(i));
+    for (std::uint32_t i = 0; i < program.functions.size(); ++i) {
+        if (program.functions[i].header == kNoIndex) out.push_back(lowerer.run(i));
+        else out.emplace_back().decl = i; // it has no body
+    }
     return out;
 }
 

@@ -548,6 +548,7 @@ typedef struct GijkString {
 
 #define GIJK_STRING(literal) ((GijkString){(char *)(literal), sizeof(literal) - 1, 0, nullptr})
 
+GIJK_FN bool gijk_is_null(const void *p) { return p == nullptr; }
 GIJK_FN GijkStr gijk_as_str(const GijkString *s) { return (GijkStr){s->data, s->len}; }
 GIJK_FN GijkString gijk_string_new(GijkRegion *region) { return (GijkString){nullptr, 0, 0, region}; }
 GIJK_FN bool gijk_string_try_reserve(GijkString *s, size_t needed) {
@@ -1033,6 +1034,22 @@ GIJK_FN GijkStr gijk_text_from_c(const char *data, size_t len, const char *funct
     const GijkStr text = {data, len};
     if (!gijk_is_utf8(text)) gijk_trap_call(function, "bytes for ", name, " that are not UTF-8", file, line);
     return text;
+}
+// A text for a C function, with a zero byte at its end. Long ones go to new memory, which the caller gives back.
+GIJK_FN char *gijk_text_for_c(GijkStr text, char *small, size_t size, const char *function, const char *file, uint32_t line) {
+    char *out = small;
+    if (text.len != 0 && __builtin_memchr(text.data, 0, text.len) != nullptr) {
+        GijkMessage m = {0};
+        gijk_message_add(&m, "`");
+        gijk_message_add(&m, function);
+        gijk_message_add(&m, "` got a text with a zero byte inside, and C would only see the part before it");
+        gijk_trap(m.text, file, line);
+    }
+    if (text.len >= size) out = gijk_heap_allocate(text.len + 1, 1);
+    if (out == nullptr) gijk_trap_memory(file, line);
+    gijk_copy_bytes(out, text.data, text.len);
+    out[text.len] = 0;
+    return out;
 }
 // C code can leave any byte in a bool.
 GIJK_FN bool gijk_is_bool(const bool *b) { return *(const unsigned char *)b <= 1; }

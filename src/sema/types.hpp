@@ -26,6 +26,8 @@ enum class TypeKind : std::uint8_t {
     String, // a text that owns its memory
     Region,
     Pieces, // what lines() and split() give: views of a text, one after the other
+    Raw,    // rawptr: an address of C. Nobody checks it
+    CStr,   // c_str: the address of a text of C, with a zero byte at its end
 
     // The kinds from here on have more data; those above are also their own TypeId.
     Optional, // args: T
@@ -54,7 +56,8 @@ inline constexpr TypeId None = id_of(TypeKind::None), Error = id_of(TypeKind::Er
                         U8 = id_of(TypeKind::U8), U32 = id_of(TypeKind::U32), U64 = id_of(TypeKind::U64),
                         Usize = id_of(TypeKind::Usize), F32 = id_of(TypeKind::F32), F64 = id_of(TypeKind::F64),
                         Str = id_of(TypeKind::Str), String = id_of(TypeKind::String), Region = id_of(TypeKind::Region),
-                        Pieces = id_of(TypeKind::Pieces);
+                        Pieces = id_of(TypeKind::Pieces), Raw = id_of(TypeKind::Raw), CStr = id_of(TypeKind::CStr);
+inline constexpr TypeId LastPlain = CStr; // these have one TypeId each and nothing inside
 } // namespace type
 
 constexpr bool is_integer(TypeId t) { return t >= id_of(TypeKind::I8) && t <= id_of(TypeKind::Usize); }

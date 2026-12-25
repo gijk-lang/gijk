@@ -1188,7 +1188,8 @@ private:
 
 void check_regions(Program& program, const SourceManager& sources, const Interner& names, std::vector<Function>& functions,
                    DiagnosticEngine& diag) {
-    for (Function& f : functions) Checker(program, sources, names, f, diag).run();
+    for (Function& f : functions)
+        if (program.functions[f.decl].header == kNoIndex) Checker(program, sources, names, f, diag).run();
 }
 
 } // namespace gijk::verify

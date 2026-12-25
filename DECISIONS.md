@@ -269,8 +269,26 @@ can be given away.
 | `gijk build` does not write over a `.c` or `.h` file that it did not make (E0915). | `gijk build --lib shop.gijk` next to a hand-written `shop.c` would destroy it. |
 | In the checker, a number behind an `inout` parameter keeps its region when it changes. | `if n > 2: n = 1` was refused with E0302, although a number has no memory that could be freed. The Lean model has no numbers, so no rule of it changes. |
 
+## Step 4.2: Import from C
+
+| Decision | Reason |
+| --- | --- |
+| `@c_import("zlib.h")` stands above `extern "C":`, and the block lists the functions that the file uses. gijk compares each line with the header (E0340), and `gijk fix` writes the right one. | The grammar of SPEC 3.1 asks for the block. The list also shows a reader which C functions a file can reach. |
+| Types, enums and constants of the header need no list. They can be used in this file only. An own name with the same spelling wins. | A header brings hundreds of names, and other files should use the safe functions around it. |
+| `c_int` is `i32`. `long` is the number that it is on this system, under the name of the header (`uLong`). | Every system that gijk supports has an `int` of 32 bits. `long` has 32 bits on Windows and 64 elsewhere. |
+| An enum of C is a number with constants. | C may give a value that has no name, and a `match` in Gijk must cover every value. |
+| Only `@trusted fn` may call C, take an address with `rawptr(...)`, or read from one (E0342). Holding and passing on a `rawptr` is allowed everywhere. | An address does nothing until somebody uses it. Step 6.1 turns this into the effect UnsafeFFI. |
+| `rawptr(view xs)` and `rawptr(inout x)` give the address of the first item. Only memory of numbers, texts, addresses and structs of these has one (E0343). | C would see the inside of a `List` or a `String`, and could break it. |
+| A `str` can stand where C wants a `c_str`. C gets a copy that ends with a zero byte, for the length of the call. A zero byte inside the text stops the program. | A `str` has no zero byte at its end. A text that silently ends early would be worse than a stop. |
+| `.text()` gives `?String`, a copy. It is `none` for null and for text that is not UTF-8. | A view of C memory would have no region that gijk can check. |
+| `gijk audit file.gijk` shows the comment above each `@trusted` function as its reason. Exit code 1 when one is missing. | The plan asks for the list. The exit code lets a project keep the rule in its tests. |
+| The C code includes the real header, and checks the size and every field of its structs when it is compiled. Programs with C headers are compiled with `-fno-strict-aliasing`. | A wrong copy of a declaration must not compile. C may read Gijk values through its own types. |
+| `-lname`, `-Lfolder` and `-Ifolder` mean the same as for clang. | People who use C libraries know them. |
+| libclang is off by default. Then `@c_import` gives E0338. | The plan puts it behind `GIJK_ENABLE_LIBCLANG`. The CI machines build without it, so `tests/test_c_import.py` runs only by hand; the rules themselves are tested everywhere with a made-up header. |
+
 ## Later
 
+- For C headers: functions that C calls back, a `long` with a name of its own, and `sandbox =` (step 5.1).
 - For C code: objects of Gijk that C keeps without looking inside, such as a `Map`, and the text of an error.
 - The Lean model has no struct fields, maps, texts, `break` or early `return`; step 3.3 tests them only by hand. Rahmatulloh
   agreed on 25 December 2026 to close this in two steps:

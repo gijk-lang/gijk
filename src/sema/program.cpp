@@ -75,10 +75,10 @@ bool Program::copies(TypeId t, unsigned depth) {
 
 namespace {
 
-constexpr std::array<std::string_view, 21> kPlain{"_",   "_",     "nothing", "void", "bool", "i8",    "i16",
+constexpr std::array<std::string_view, 23> kPlain{"_",   "_",     "nothing", "void", "bool", "i8",    "i16",
                                                   "i32", "i64",   "isize",   "u8",   "u16",  "u32",   "u64",
-                                                  "usize", "f32", "f64",     "str",  "String", "Region", "lines of text"};
-static_assert(kPlain.size() == id_of(TypeKind::Pieces) + 1);
+                                                  "usize", "f32", "f64",     "str",  "String", "Region", "lines of text", "rawptr", "c_str"};
+static_assert(kPlain.size() == type::LastPlain + 1);
 
 std::string joined(const Program& p, const Interner& names, TypeId t) {
     std::string out;
@@ -94,7 +94,7 @@ std::string joined(const Program& p, const Interner& names, TypeId t) {
 bool Program::shows(TypeId t, unsigned depth) {
     t = types.shallow(t);
     switch (types.kind(t)) {
-    case TypeKind::Region: case TypeKind::Pieces: case TypeKind::Handle: case TypeKind::Range: case TypeKind::Param:
+    case TypeKind::Region: case TypeKind::Pieces: case TypeKind::Raw: case TypeKind::CStr: case TypeKind::Handle: case TypeKind::Range: case TypeKind::Param:
     case TypeKind::Var: case TypeKind::Void: case TypeKind::Pool:
         return false;
     case TypeKind::Struct: case TypeKind::Enum: {
@@ -120,7 +120,7 @@ bool Program::shows(TypeId t, unsigned depth) {
 std::string type_name(const Program& p, const Interner& names, TypeId t) {
     t = p.types.shallow(t);
     const TypeKind kind = p.types.kind(t);
-    if (kind <= TypeKind::Pieces) return std::string(kPlain[id_of(kind)]);
+    if (id_of(kind) <= type::LastPlain) return std::string(kPlain[id_of(kind)]);
     const std::string inner = kind == TypeKind::Param || kind == TypeKind::Var ? "" : joined(p, names, t);
     const auto named = [&](SymId name) {
         return std::string(names.text(name)) + (inner.empty() ? "" : '<' + inner + '>');
