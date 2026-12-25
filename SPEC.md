@@ -110,12 +110,26 @@ pub contract Drop<T>:
 | Type | Methods | Behaviour |
 | :--- | :--- | :--- |
 | all containers | `new()`, `with_capacity(n)`, `len`, `clear()`, `copy()` | Heap by default, `using r` for a region. Capacity doubles. |
-| `List<T>` | `append`, `try_append`, `pop -> ?T`, `get(i) -> ?view T`, `xs[i]`, `xs[a..b]`, `split_at(i)` | `xs[i]` stops on a bad index; `get` returns `none` |
+| `List<T>` | `append`, `try_append`, `pop -> ?T`, `get(i) -> ?view T`, `xs[i]`, `xs[a..b]`, `split_at(i)`, `swap(i, j)`, `with_two(i, j, closure)`, `retain(closure)` | `xs[i]` stops on a bad index; `get` returns `none` |
 | `Map<K, V>` | `insert -> ?V`, `try_insert`, `get -> ?view V`, `get_mut -> ?inout V`, `add(key, n)`, `remove -> ?V`, `contains` | `add` starts a missing number at 0 and copies the key only when it is new. Open addressing, no order, seeded SipHash-1-3 against hash flooding. `Map<K, V, FastHash>` for trusted keys. |
 | `String` | `push`, `try_push`, `as_str`, `lines`, `split`, `contains`, `trim` | Always valid UTF-8; `len` counts bytes |
 | `Pool<T>` | `insert -> Handle<T>`, `get(h) -> ?view T`, `get_mut(h) -> ?inout T`, `remove(h) -> ?T` | Generations start at 1; 0 means `none` |
 
 `f32` and `f64` have no `Eq` or `Hash`, so they cannot be map keys. Every method that returns a borrow or an item ends with `from self`. In a bump region, growing leaves the old buffer in place until the region is reset.
+
+Three `List<T>` methods cover common cases that Rules 3 and 4 would otherwise make awkward:
+
+```gijk
+fn tidy(orders: inout List<Order>):
+    orders.swap(0, 1)
+    orders.with_two(0, 1, |a: inout Order, b: inout Order| {
+        a.cents += b.cents
+        b.cents = 0
+    })
+    orders.retain(|o| o.cents > 0)
+```
+
+`swap` exchanges two items. `with_two` lets you change two items together, and stops the program if both indexes are the same. `retain` keeps only the items for which the closure returns `true`, in their old order. `swap` and `with_two` stop the program on a bad index. None of the three changes the memory rules.
 
 ## 3.6 Reference program (`examples/showcase.gijk`)
 
