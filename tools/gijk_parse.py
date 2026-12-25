@@ -9,8 +9,10 @@ true false none""".split())
 OPS = ["+%=", "-%=", "*%=", "<<=", ">>=", "->", "??", "..", "+%", "-%", "*%", "==", "!=", "<=", ">=", "+=", "-=",
        "*=", "/=", "%=", "&=", "|=", "^=", ".{", "<<", "+", "-", "*", "/", "%", "&", "|", "^", "~", "<", ">", "=",
        "?", "!", ".", ",", ":", ";", "(", ")", "[", "]", "{", "}", "@"]
-CONT_END = {"+", "-", "*", "/", "%", "+%", "-%", "*%", "==", "!=", "<=", ">=", "&", "|", "^", "<<", "=", "??", ",",
-            "->", "and", "or", "not", "..", "+=", "-=", "*="}
+ASSIGN = ("=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", "+%=", "-%=", "*%=")
+CONT_END = {"+", "-", "*", "/", "%", "+%", "-%", "*%", "==", "!=", "<=", ">=", "&", "|", "^", "<<", "??", ",",
+            "->", "and", "or", "not", "..", *ASSIGN}
+GAP = re.compile(r"(?:[ \n]|//[^\n]*)*")
 
 class Err(Exception): pass
 
@@ -19,9 +21,49 @@ class Tok:
     def __init__(s, k, v, line, sp=False): s.k, s.v, s.line, s.sp = k, v, line, sp
     def __repr__(s): return f"{s.k}:{s.v!r}@{s.line}"
 
+def goes_on(out):
+    """Does the last token carry its line on into the next one?"""
+    if not out or out[-1].k not in ("op", "kw"): return False
+    t = out[-1]
+    if t.v in CONT_END: return True
+    if t.v in "<>" and t.sp: return True                # a comparison; type arguments have no space
+    return t.v == ">" and len(out) > 1 and out[-2].v == ">" and out[-2].sp      # a shift: a >> b
+
+def comment_end(src, i, line):
+    """The place after the block comment at i."""
+    d = 0
+    while True:
+        if src.startswith("/*", i): d += 1; i += 2
+        elif src.startswith("*/", i):
+            d -= 1; i += 2
+            if d == 0: return i
+        elif i >= len(src): raise Err(f"line {line}: comment not closed")
+        else: i += 1
+
+def string_end(src, j, line):
+    """The place after the text whose first quote is at j, and the {values} in it."""
+    n, parts, j = len(src), [], j + 1
+    while True:
+        if j >= n or src[j] == "\n": raise Err(f"line {line}: string not closed")
+        if src[j] == "\\": j += 1 + (src[j+1:j+2] != "\n")
+        elif src.startswith("{{", j) or src.startswith("}}", j): j += 2
+        elif src[j] == "{":
+            d, k = 1, j + 1
+            while d:
+                if k >= n or src[k] == "\n" or src.startswith("//", k): raise Err(f"line {line}: {{ in string not closed")
+                if src.startswith("/*", k): k = comment_end(src, k, line); continue
+                if src.startswith('r"', k) and not re.match(r"\w", src[k-1], re.A): k = src.index('"', k + 2) + 1; continue
+                if src[k] == '"': k = string_end(src, k, line)[0]; continue
+                d += (src[k] == "{") - (src[k] == "}"); k += 1
+            parts.append(src[j+1:k-1]); j = k
+        elif src[j] == "}": raise Err(f"line {line}: write }}}} for a brace in a string")
+        elif src[j] == '"': return j + 1, parts
+        else: j += 1
+
 def lex(src, line0=1):
     out, i, n, line = [], 0, len(src), line0
-    stack = []            # open brackets: '(' '[' '{' ; INDENT levels are kept apart
+    stack = []            # open brackets: '(' '[' '{' and '.' for '.{' ; INDENT levels are kept apart
+    style = None          # one file uses ":" blocks or "{" blocks
     indents = [0]
     bol, sp = True, False
     def last(): return out[-1] if out else None
@@ -37,6 +79,16 @@ def lex(src, line0=1):
                 i = j; bol = True
                 if i < n: i += 1; line += 1
                 continue
+            if src.startswith("/*", j):                    # a line of comments does not count
+                k = j
+                while src.startswith("/*", k):
+                    k = comment_end(src, k, line)
+                    while k < n and src[k] == " ": k += 1
+                if k >= n or src[k] == "\n" or src.startswith("//", k):
+                    line += src.count("\n", i, k); i = k
+                    while i < n and src[i] != "\n": i += 1
+                    if i < n: i += 1; line += 1
+                    continue
             col = j - i; i = j; bol = False
             if src[i] == "." and src[i:i+2] != ".{" and last() and last().k == "NL":
                 out.pop(); continue                    # next line starts with '.': the statement goes on
@@ -52,19 +104,22 @@ def lex(src, line0=1):
         c = src[i]
         if c == "\n":
             line += 1; i += 1
-            in_round = stack and stack[-1] in "(["
+            in_round = stack and stack[-1] in "([."
             if in_round: sp = True; continue
             l = last()
             if l and l.k == "op" and l.v == ":" and not stack:
+                if style == "{": raise Err(f"line {line-1}: ':' block in a file of {{ }} blocks")
+                style = ":"
                 out[-1] = Tok("BLOCK", ":", line); bol = True; continue
             if l and l.k == "op" and l.v == ":": raise Err(f"line {line-1}: ':' block inside braces or brackets")
-            if l and l.k in ("op", "kw") and l.v in CONT_END:
+            if goes_on(out):
                 sp = True
                 while i < n and src[i] == " ": i += 1
                 continue
             if stack:                                  # inside { }: newline ends a statement, '.' continues
-                m = re.compile(r"\s*\.(?!\{)").match(src, i)
-                if m and l and l.k != "NL": line += src[i:m.end()].count("\n"); i = m.end() - 1; continue
+                m = GAP.match(src, i)
+                if src.startswith(".", m.end()) and not src.startswith(".{", m.end()) and l and l.k != "NL" and l.v != "{":
+                    line += m[0].count("\n"); i = m.end(); sp = True; continue
             if l and l.k != "NL": out.append(Tok("NL", "", line))
             bol = not stack; sp = False; continue
         if c == " ": sp = True; i += 1; continue
@@ -72,50 +127,33 @@ def lex(src, line0=1):
             while i < n and src[i] != "\n": i += 1
             continue
         if src.startswith("/*", i):
-            d = 0
-            while True:
-                if src.startswith("/*", i): d += 1; i += 2
-                elif src.startswith("*/", i):
-                    d -= 1; i += 2
-                    if d == 0: break
-                elif i >= n: raise Err(f"line {line}: comment not closed")
-                else:
-                    line += src[i] == "\n"; i += 1
+            j = comment_end(src, i, line); line += src.count("\n", i, j); i = j; sp = True
             continue
         if src.startswith('r"', i):
-            j = src.index('"', i + 2); out.append(Tok("str", src[i:j+1], line, sp)); i = j + 1; sp = False; continue
+            j = src.index('"', i + 2); out.append(Tok("str", src[i:j+1], line, sp)); line += src.count("\n", i, j)
+            i = j + 1; sp = False; continue
         if c == '"':
-            j = i + 1; parts = []
-            while True:
-                if j >= n or src[j] == "\n": raise Err(f"line {line}: string not closed")
-                if src[j] == "\\": j += 2; continue
-                if src.startswith("{{", j) or src.startswith("}}", j): j += 2; continue
-                if src[j] == "{":
-                    d, k = 1, j + 1
-                    while d:
-                        if k >= n: raise Err(f"line {line}: {{ in string not closed")
-                        if src[k] == '"':
-                            k = src.index('"', k + 1)
-                        d += (src[k] == "{") - (src[k] == "}"); k += 1
-                    parts.append(src[j+1:k-1]); j = k; continue
-                if src[j] == "}": raise Err(f"line {line}: write }}}} for a brace in a string")
-                if src[j] == '"': break
-                j += 1
+            j, parts = string_end(src, i, line)
             for p in parts:
-                P(lex(p, line)).only_expr()
-            out.append(Tok("str", src[i:j+1], line, sp)); i = j + 1; sp = False; continue
-        m = re.compile(r"0x[0-9a-fA-F_]+|0b[01_]+|\d[\d_]*(\.\d[\d_]*)?([eE][+-]?\d+)?").match(src, i)
-        if m: out.append(Tok("num", m[0], line, sp)); i = m.end(); sp = False; continue
-        m = re.compile(r"[A-Za-z_]\w*").match(src, i)
+                P(lex(p.strip(" "), line)).only_expr()
+            out.append(Tok("str", src[i:j], line, sp)); i = j; sp = False; continue
+        m = re.compile(r"0x[0-9a-fA-F_]+|0b[01_]+|\d[\d_]*(\.\d[\d_]*)?([eE][+-]?\d+)?", re.A).match(src, i)
+        if m:
+            if re.match(r"\w", src[m.end():m.end()+1]): raise Err(f"line {line}: a number runs into a name")
+            out.append(Tok("num", m[0], line, sp)); i = m.end(); sp = False; continue
+        m = re.compile(r"[A-Za-z_]\w*", re.A).match(src, i)
         if m:
             w = m[0]; out.append(Tok("kw" if w in KEYWORDS else "id", w, line, sp)); i = m.end(); sp = False
             continue
         for o in OPS:
             if src.startswith(o, i):
-                if o in ("(", "[", "{", ".{"): stack.append(o[-1])
+                if o == "{" and not stack and not (last() and last().v in ("catch", "|")):
+                    if style == ":": raise Err(f"line {line}: {{ }} block in a file of ':' blocks")
+                    style = "{"
+                if o in ("(", "[", "{", ".{"): stack.append(o[0])
                 if o in (")", "]", "}"):
-                    want = {")": "(", "]": "[", "}": "{"}[o]
-                    if not stack or stack.pop() != want: raise Err(f"line {line}: unmatched {o}")
+                    want = {")": "(", "]": "[", "}": "{."}[o]
+                    if not stack or stack.pop() not in want: raise Err(f"line {line}: unmatched {o}")
                 out.append(Tok("op", o, line, sp)); i += len(o); sp = False; break
         else: raise Err(f"line {line}: unexpected {c!r}")
     if stack: raise Err(f"bracket {stack[-1]} not closed")
@@ -267,7 +305,7 @@ class P:
         elif s.at("@"): s.fail("a statement (attributes belong on declarations)")
         else:
             s.expr()
-            if s.at("=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", "+%=", "-%=", "*%="): s.i += 1; s.expr()
+            if s.at(*ASSIGN): s.i += 1; s.expr()
             s.end()
     def end(s):
         if s.t[s.i-1].v in ("}", "DEDENT"): return
@@ -311,7 +349,7 @@ class P:
         if l == len(s.LEVELS): return s.unary()
         s.binary(l + 1)
         n = 0
-        while s.at(*s.LEVELS[l]) or (l == 6 and s.at(">") and s.t[s.i+1].v == ">" and not s.t[s.i+1].sp):
+        while (s.at(*s.LEVELS[l]) and not (s.at("<") and not s.c.sp)) or (l == 6 and s.at(">") and s.t[s.i+1].v == ">" and not s.t[s.i+1].sp):
             if l == 2 and s.at(">") and s.t[s.i+1].v == ">" and not s.t[s.i+1].sp: return
             if l == 2 and n: s.fail("one comparison (write a < b and b < c)")
             s.i += 2 if l == 6 and s.at(">") else 1; n += 1
@@ -359,9 +397,9 @@ def parse(src): P(lex(src)).program()
 def main():
     bad = n = 0
     if sys.argv[1] == "--md":
-        text = open(sys.argv[2]).read()
+        text = open(sys.argv[2], encoding="utf-8-sig").read()
         items = [(f"block at line {text[:m.start()].count(chr(10))+1}", m[1]) for m in re.finditer(r"```gijk\n(.*?)```", text, re.S)]
-    else: items = [(f, open(f).read()) for f in sys.argv[1:]]
+    else: items = [(f, open(f, encoding="utf-8-sig").read()) for f in sys.argv[1:]]
     for name, src in items:
         n += 1
         try: parse(src)
