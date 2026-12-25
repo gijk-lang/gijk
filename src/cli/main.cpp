@@ -5,6 +5,7 @@
 #include "core/interner.hpp"
 #include "core/source.hpp"
 #include "driver/c_compiler.hpp"
+#include "driver/install_help.hpp"
 #include "fmt/printer.hpp"
 #include "hir/hir.hpp"
 #include "sema/checker.hpp"
@@ -52,6 +53,7 @@ constexpr std::string_view kHelp =
     "  -lname -Lfolder                         a C library that the program uses, and where it is\n"
     "  -Ifolder                                where the headers of @c_import are (also for check, fix and audit)\n"
     "\n"
+    "gijk --version shows which one this is.\n"
     "gijk check --json shows the mistakes in a form for editors and other tools.\n"
     "gijk check --dump-hir also shows the program in small steps, with every move, copy, drop and check.\n"
     "gijk fmt takes every .gijk file in this folder and the folders in it when no name is given.\n"
@@ -180,6 +182,10 @@ public:
         if (args_.empty() || std::any_of(args_.begin(), args_.end(), wants_help)) {
             std::fwrite(kHelp.data(), 1, kHelp.size(), stdout);
             return args_.empty() ? kWrongUse : kDone;
+        }
+        if (args_[0].text == "--version" || args_[0].text == "version") {
+            std::printf("gijk %s\n", GIJK_VERSION);
+            return kDone;
         }
         if (args_[0].text == "fmt") return format_files();
         if (args_[0].text == "check") return check();
@@ -466,7 +472,9 @@ private:
     bool compiled(CompileResult result, const std::string& used, Span at, bool imports_c) {
         switch (result) {
         case CompileResult::Done: return true;
-        case CompileResult::NoCompiler: diag_.report(msg("E0908"), args_[0].at, {used}); break;
+        case CompileResult::NoCompiler: diag_.report(msg("E0908"), args_[0].at, {used, how_to_install(Missing::Compiler)}); break;
+        case CompileResult::OldCompiler: diag_.report(msg("E0908", "old"), args_[0].at, {used, how_to_install(Missing::Compiler)}); break;
+        case CompileResult::NoLibrary: diag_.report(msg("E0908", "library"), args_[0].at, {used, how_to_install(Missing::Library)}); break;
         case CompileResult::NoArchiver: diag_.report(msg("E0914"), args_[0].at, {used}); break;
         case CompileResult::Failed: diag_.report(imports_c ? msg("E0909", "library") : msg("E0909"), at, {used}); break;
         }

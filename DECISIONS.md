@@ -284,10 +284,25 @@ can be given away.
 | `gijk audit file.gijk` shows the comment above each `@trusted` function as its reason. Exit code 1 when one is missing. | The plan asks for the list. The exit code lets a project keep the rule in its tests. |
 | The C code includes the real header, and checks the size and every field of its structs when it is compiled. Programs with C headers are compiled with `-fno-strict-aliasing`. | A wrong copy of a declaration must not compile. C may read Gijk values through its own types. |
 | `-lname`, `-Lfolder` and `-Ifolder` mean the same as for clang. | People who use C libraries know them. |
-| libclang is off by default. Then `@c_import` gives E0338. | The plan puts it behind `GIJK_ENABLE_LIBCLANG`. The CI machine with Linux builds with it and runs `tests/test_c_import.py`. The rules themselves are tested everywhere with a made-up header. Rahmatulloh agreed to this on 25 December 2026. |
+| gijk loads libclang when it reads the first header, and `third_party/clang-c` has its declarations. `GIJK_ENABLE_LIBCLANG` is on by default, and turns `@c_import` off for those who want that. | One program works on every computer, with the libclang that comes with the clang of the user, and nothing more is needed to build gijk. CI installs zlib and sqlite3 on Linux for the tests. Rahmatulloh agreed to that on 25 December 2026. |
+
+## Step 4.3: Editor and install
+
+| Decision | Reason |
+| --- | --- |
+| `gijk-lsp` checks the whole program again after every change. | It takes a few milliseconds, and the editor always shows the same as `gijk check`. |
+| When a file in a folder below is open, its imports count from the nearest folder above where all of them exist. | `import tools.math` counts from the folder of the program, and an editor does not say which file that is. |
+| VS Code gets its colours from a small list of patterns, and other editors from the Tree-sitter grammar. | VS Code cannot use Tree-sitter grammars of extensions. |
+| The Tree-sitter grammar accepts a little more than gijk. `src/parser.c` is made from `grammar.js` and is in the repository. | Colours must also work in code with mistakes. Editors build the grammar from the repository without other tools. |
+| Files are formatted when they are saved in VS Code. | One layout for all Gijk code. Everybody can turn it off. |
+| A release has one program for each system, and a person publishes the draft that CI makes. | A release cannot be taken back. |
+| The programs for Linux are built on Ubuntu 22.04. The one for macOS works on both kinds of Mac. | They run on every system that is not older. |
+| Install scripts change nothing outside the folder of the user, need no `sudo`, and check the checksum. | A page that says `curl ... \| sh` asks for a lot of trust. |
+| The version is 0.1.0. | It is the version of this phase. |
 
 ## Later
 
+- For editors: names that complete while you type, and all uses of a name.
 - For C headers: functions that C calls back, a `long` with a name of its own, and `sandbox =` (step 5.1).
 - For C code: objects of Gijk that C keeps without looking inside, such as a `Map`, and the text of an error.
 - The Lean model has no struct fields, maps, texts, `break` or early `return`; step 3.3 tests them only by hand. Rahmatulloh
@@ -301,7 +316,6 @@ can be given away.
   function is awkward.
 - Colours in terminal output.
 - Warn about invisible characters that reorder text in comments and strings.
-- `README.md` still describes v8.2: `Handle<T, r>`, `! Async`, and "Zero-Cost C FFI". Update it to v9.1.
 - After 1.0: a Gijk library for building web pages, with no new grammar. Look at it again if browsers give WebAssembly direct
   access to the page. Until then the page stays in HTML and JavaScript, and Gijk does the heavy work through WebAssembly,
   from Phase 5.

@@ -2,7 +2,7 @@
 
 What works now. Updated after every step of the Gijk Master Plan v9.1.
 
-**Current step:** Phase 4. Steps 4.1 and 4.2 are done. Gates 1, 2 and 3 passed on 25 December 2026. For Gate 3, the test programs
+**Current step:** Phase 4. Steps 4.1 to 4.3 are done. Gates 1, 2 and 3 passed on 25 December 2026. For Gate 3, the test programs
 ran
 with the memory sanitizer on Linux, macOS and Windows. The 100,000 generated programs ran on one Linux machine, because CI has no
 Lean; CI repeats the comparison with 150 of them on every system.
@@ -59,9 +59,14 @@ Lean; CI repeats the comparison with 150 of them on every system.
 - `@c_import("zlib.h")` with an `extern "C":` block: the functions, structs, enums, type names and simple constants of a C
   header (E0335 to E0343). Only `@trusted` functions can call C. `gijk audit file.gijk` lists these functions with their
   reasons, and what gijk leaves out of each header. The tests use math.h, zlib.h, sqlite3.h and `tests/c_import/shapes.h`.
-  gijk needs `-DGIJK_ENABLE_LIBCLANG=ON` for this. `docs/c-import.md` explains it. CI runs these tests on Linux.
+  gijk uses the libclang of the system for this. `docs/c-import.md` explains it.
 - `tests/library/`: one library with every form of argument and result, used from C and C++, static and shared, with and
   without sanitizers. 16 broken rules must each stop the program with the right message.
+- `gijk-lsp`: mistakes, fixes, types, declarations and formatting in editors. `editors/vscode` is an extension for VS Code, and
+  `editors/tree-sitter-gijk` a grammar for other editors. `docs/editors.md` explains them.
+- When the C compiler is missing, is too old, or has no C library, gijk says what to type on this system (E0908).
+- `packaging/`: install scripts for Linux, macOS and Windows, and a Homebrew formula. `.github/workflows/release.yml` builds and
+  tries the files of a release. **There is no release yet**, so the scripts have nothing to download.
 - `docs/first-hour.md`: the first page for new users. The tests run its programs and compare what it shows.
 - `bench/parse.cpp`: measures lexing plus parsing of 100,000 generated lines on one core. Release builds took 30 to 52 ms
   (medians) on a shared cloud machine, an Intel Xeon at 2.3 GHz, with gcc 13 and clang 18 on 25 December 2026. The gate of
@@ -91,10 +96,9 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-Expected last lines: `100% tests passed`, with 25 tests when clang and gcc are installed.
+Expected last lines: `100% tests passed`, with 29 tests when clang and gcc are installed.
 
-With `sudo apt install libclang-dev zlib1g-dev libsqlite3-dev` and `-DGIJK_ENABLE_LIBCLANG=ON` in the first line, gijk can read C
-headers, and there are 27 tests.
+With `sudo apt install zlib1g-dev libsqlite3-dev`, the tests of `@c_import` also use these two C libraries.
 
 Speed, in a release build:
 

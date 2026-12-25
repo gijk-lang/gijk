@@ -25,6 +25,11 @@ target_link_libraries(test_regions PRIVATE gijk_verify)
 target_compile_definitions(test_regions PRIVATE GIJK_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 add_test(NAME regions COMMAND test_regions)
 
+add_executable(test_install_help test_install_help.cpp)
+target_link_libraries(test_install_help PRIVATE gijk_driver)
+target_compile_definitions(test_install_help PRIVATE GIJK_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+add_test(NAME install_help COMMAND test_install_help)
+
 add_executable(test_lsp test_lsp.cpp)
 target_link_libraries(test_lsp PRIVATE gijk_lsp_server)
 target_compile_definitions(test_lsp PRIVATE GIJK_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}")

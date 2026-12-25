@@ -8,7 +8,7 @@ struct hidden {
 };
 int shape_count;
 
-shape shape_turn(shape s, long in) {
+shape shape_turn(shape s, long long in) {
     const point p = s.corner[0];
     s.corner[0] = s.corner[1];
     s.corner[1] = p;
