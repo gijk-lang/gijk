@@ -39,9 +39,9 @@ constexpr WithArgs kContainers[] = {
 constexpr std::string_view kLaterTypes[] = {"Set", "vec", "StackRegion", "Sandbox", "BoxPtr",
                                             "Unchecked", "FastHash", "Mutex", "Atomic", "Channel", "Hasher", "Ordering"};
 
-// Functions of `std.fs` and `std.io` that come in a later step.
+// Functions of the standard library that come in a later step.
 constexpr std::string_view kLaterFunctions[] = {"write_text", "append_text", "exists", "remove", "make_dir",
-                                                "list_dir",   "glob",        "ask",    "read_line"};
+                                                "list_dir",   "glob",        "env",    "run"};
 
 constexpr std::string_view kAttributes[] = {
     "export_c", "export_js", "c_import", "ffi_safe", "trusted", "packed", "align", "without", "baremetal",
@@ -171,8 +171,8 @@ void Resolver::imports(std::uint32_t module) {
         if (it == done_.end()) {
             std::optional<std::string> source;
             if (from_std) {
-                if (dotted == "std.fs") source = std::string(kStdFs);
-                else if (dotted == "std.io") source = std::string(kStdIo);
+                for (const StdModule& m : kStdModules)
+                    if (dotted == m.name) source = std::string(m.source);
                 if (!source) {
                     diag_.report(msg("E0207"), at, {dotted});
                     continue;
@@ -295,8 +295,9 @@ void Resolver::declare_all(std::uint32_t module) {
             s.name = tree.name(tree.child(n, 1));
             s.pub = pub;
             s.params = generics(module, tree.child(n, 2));
-            if (program_.modules[module].is_std && names_.text(s.name) == "Error")
-                program_.general_error = static_cast<std::uint32_t>(program_.structs.size());
+            if (program_.modules[module].is_std)
+                for (const auto& [word, index] : {std::pair("Error", &program_.general_error), std::pair("DateTime", &program_.date_time)})
+                    if (names_.text(s.name) == word) *index = static_cast<std::uint32_t>(program_.structs.size());
             program_.structs.push_back(std::move(s));
             declare(module, tree.child(n, 1), with(RefKind::Type, program_.structs.size() - 1));
             break;
@@ -309,6 +310,10 @@ void Resolver::declare_all(std::uint32_t module) {
             e.name = tree.name(tree.child(n, 1));
             e.pub = pub;
             e.params = generics(module, tree.child(n, 2));
+            if (program_.modules[module].is_std)
+                for (const auto& [word, index] : {std::pair("AllocError", &program_.alloc_error), std::pair("NumberError", &program_.number_error),
+                                                  std::pair("InputError", &program_.input_error)})
+                    if (names_.text(e.name) == word) *index = static_cast<std::uint32_t>(program_.enums.size());
             program_.enums.push_back(std::move(e));
             declare(module, tree.child(n, 1), with(RefKind::Type, program_.enums.size() - 1, true));
             break;

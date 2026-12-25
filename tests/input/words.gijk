@@ -1,0 +1,15 @@
+// Shows its own words, and reads the files that they name.
+import std.fs
+import std.process
+import std.time
+
+pub fn main():
+    let words = process.args()
+    print("{words}")
+    for word in words:
+        if word.contains(".txt"):
+            let text = fs.read_text(word) catch |e|:
+                print("{e}")
+                continue
+            print("{text.trim()}")
+    print("{time.now()}")

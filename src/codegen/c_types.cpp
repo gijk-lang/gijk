@@ -540,6 +540,11 @@ std::string Types::body(TypeId t, std::string_view what, const std::string& name
         case TypeKind::Struct: {
             const StructDecl& d = program_.structs[types_.data(t)];
             const std::string word(names_.text(d.name));
+            if (types_.data(t) == program_.date_time) {
+                std::string parts;
+                for (const Field& f : d.fields) parts += (parts.empty() ? "value->" : ", value->") + field_name(f.name);
+                return "    gijk_show_date(to, (int64_t[]){" + parts + "}, file, line);\n";
+            }
             if (program_.is_general_error(t)) return "    gijk_show_str(to, gijk_as_str(&value->message), file, line);\n";
             if (d.fields.empty()) return "    (void)value;\n    " + text(word + ".{}") + '\n';
             return "    " + text(word + ".{ ") + '\n' + fields(d.fields, "value->", "    ") + "    " + text(" }") + '\n';
@@ -550,6 +555,15 @@ std::string Types::body(TypeId t, std::string_view what, const std::string& name
             for (std::uint32_t c = 0; c < d.cases.size(); ++c) {
                 const std::string word = std::string(names_.text(d.name)) + '.' + std::string(names_.text(d.cases[c].name));
                 out += "    case " + case_name(t, c) + ":\n";
+                if (types_.data(t) == program_.input_error || types_.data(t) == program_.number_error) {
+                    // These are for people who type something, so they get a sentence. The order is that of std.hpp.
+                    static constexpr const char* kInput[] = {"the input has ended", "the input is not text in UTF-8", "the input could not be read"};
+                    static constexpr const char* kNumber[] = {"not_number", "too_large"};
+                    if (types_.data(t) == program_.input_error) out += "        " + text(kInput[c]) + '\n';
+                    else out += std::string("        gijk_show_") + kNumber[c] + "(to, gijk_as_str(&value->as." + field_name(d.cases[c].name) + ".text), file, line);\n";
+                    out += "        break;\n";
+                    continue;
+                }
                 if (d.cases[c].fields.empty()) out += "        " + text(word) + '\n';
                 else out += "        " + text(word + '(') + '\n' + fields(d.cases[c].fields, "value->as." + field_name(d.cases[c].name) + '.', "        ") + "        " + text(")") + '\n';
                 out += "        break;\n";
@@ -581,11 +595,23 @@ std::string Types::body(TypeId t, std::string_view what, const std::string& name
         start(type(optional(item)), self + " *value)");
         return "    if (value->len == 0) return " + none(item) + ";\n    return " + some(item, "value->items[--value->len]") + ";\n";
     }
-    const TypeId alloc_error = [&]() -> TypeId {
-        for (std::uint32_t i = 0; i < program_.enums.size(); ++i)
-            if (names_.text(program_.enums[i].name) == "AllocError" && program_.modules[program_.enums[i].module].is_std) return types_.make(TypeKind::Enum, {}, i);
-        return type::None;
-    }();
+    if (what == "parse") {
+        const TypeId r = types_.make(TypeKind::Result, {t, types_.make(TypeKind::Enum, {}, program_.number_error)});
+        start(type(r), "GijkStr text" + at);
+        std::string out = "    text = gijk_str_trim(text);\n";
+        if (is_float(t)) out += "    double number = 0;\n    const int why = gijk_parse_float(text, " + std::string(t == type::F32 ? "true" : "false") + ", &number);\n";
+        else if (is_signed(t)) out += "    const uint64_t most = UINT64_MAX >> (65 - 8 * sizeof(" + self + "));\n    uint64_t number = 0;\n    const int why = gijk_parse_whole(text, most, most + 1, &number);\n";
+        else out += "    uint64_t number = 0;\n    const int why = gijk_parse_whole(text, (" + self + ")-1, 0, &number);\n";
+        out += "    if (why == 0) return (" + type(r) + "){.ok = true, .value = (" + self + ")number};\n    " + type(r) + " out = {.ok = false};\n";
+        const TypeId error = types_.arg(r, 1);
+        for (std::uint32_t c = 0; c < 2; ++c) {
+            const std::string code = "out.error = (" + type(error) + "){.tag = " + case_name(error, c) + ", .as." + field_name(program_.enums[program_.number_error].cases[c].name) +
+                                     ".text = gijk_str_copy(text, nullptr, file, line)};\n";
+            out += (c == 0 ? "    if (why == 1) " : "    else ") + code;
+        }
+        return out + "    return out;\n";
+    }
+    const TypeId alloc_error = types_.make(TypeKind::Enum, {}, program_.alloc_error);
     if (what == "try_append_item" || what == "try_push") {
         const TypeId r = types_.make(TypeKind::Result, {type::Void, alloc_error});
         const bool text = what == "try_push";

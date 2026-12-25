@@ -57,7 +57,7 @@ private:
         bool returns_value = false;
     };
 
-    enum class Later : std::uint8_t { Range, NegativeRange, Signed, Integer, Show, Copy, Known, MapKey, Memory };
+    enum class Later : std::uint8_t { Range, NegativeRange, Signed, Integer, Show, Copy, Known, Number, MapKey, Memory };
     struct Check {
         Later what;
         std::uint32_t module;
@@ -1211,8 +1211,8 @@ private:
             return out;
         };
         switch (kind(t)) {
-        case TypeKind::Str: return split("len lines() split() trim() contains() copy()");
-        case TypeKind::String: return split("len lines() split() trim() contains() copy() push() try_push() as_str() clear()");
+        case TypeKind::Str: return split("len lines() split() trim() contains() parse() copy()");
+        case TypeKind::String: return split("len lines() split() trim() contains() parse() copy() push() try_push() as_str() clear()");
         case TypeKind::List: return split("len append() pop() get() swap() clear() copy() try_append()");
         case TypeKind::Slice: case TypeKind::Array: return split("len get() swap() copy()");
         case TypeKind::Map:
@@ -1221,6 +1221,7 @@ private:
         case TypeKind::Region: return split("reset()");
         case TypeKind::Raw: return split("is_null() text() copy_bytes()");
         case TypeKind::CStr: return split("is_null() text()");
+        case TypeKind::F32: case TypeKind::F64: return split("fixed()");
         case TypeKind::Struct: {
             std::vector<std::string> out;
             const StructDecl& s = program_.structs[types_.data(types_.shallow(t))];
@@ -1567,7 +1568,7 @@ private:
     }
 
     // Checks arguments that must be given in order.
-    bool arguments(NodeIdx n, std::string_view fn_name, std::span<const NodeIdx> args, std::initializer_list<TypeId> want) {
+    bool arguments(NodeIdx n, std::string_view fn_name, std::span<const NodeIdx> args, std::span<const TypeId> want) {
         bool named = false;
         for (const NodeIdx a : args)
             if (ast().kind(a) == NodeKind::NamedArg) named = true;
@@ -1579,10 +1580,14 @@ private:
             return false;
         }
         for (std::size_t i = 0; i < args.size(); ++i) {
-            const Want w{want.begin()[i], {}};
+            const Want w{want[i], {}};
             expr(args[i], &w);
         }
         return true;
+    }
+
+    bool arguments(NodeIdx n, std::string_view fn_name, std::span<const NodeIdx> args, std::initializer_list<TypeId> want) {
+        return arguments(n, fn_name, args, std::span(want.begin(), want.size()));
     }
 
     // print, format and conversions such as u8(x). None when the name is something else.
@@ -1600,10 +1605,16 @@ private:
             }
             return builtin(n, print ? Builtin::Print : Builtin::Format, print ? type::Void : type::String);
         }
-        if (word == "read_file_into" && program_.modules[cx_->module].is_std) {
-            arguments(n, word, args, {type::Str, types_.make(TypeKind::Inout, {type::String})});
-            return builtin(n, Builtin::ReadFile, type::I64);
-        }
+        if (program_.modules[cx_->module].is_std)
+            for (std::size_t i = 0; i < std::size(kStdFunctions); ++i) {
+                const StdFunction& f = kStdFunctions[i];
+                if (word != f.word) continue;
+                std::vector<TypeId> want;
+                for (std::size_t p = 0; p < f.params.size() && f.params[p] != type::None; ++p)
+                    want.push_back(static_cast<int>(p) == f.changes ? types_.make(TypeKind::Inout, {f.params[p]}) : f.params[p]);
+                arguments(n, word, args, want);
+                return builtin(n, static_cast<Builtin>(static_cast<std::size_t>(Builtin::ReadFile) + i), f.result);
+            }
         if (word == "rawptr") return address_of(n, args);
         TypeId to = type::None;
         for (TypeId t = id_of(TypeKind::I8); t <= type::F64; ++t)
@@ -1623,7 +1634,7 @@ private:
         const bool literal = ast().kind(p) == NodeKind::Number;
         const TypeId t = operand(args[0], literal ? to : type::None);
         if (!is_numeric(t) && t != type::Error) {
-            if (is_text(t)) diag_.report(msg("E0205"), at(args[0]), {"turning text into a number"});
+            if (is_text(t)) diag_.report(msg("E0210", "text"), at(args[0]), {name(to), source(args[0])});
             else diag_.report(msg("E0210"), at(args[0]), {"a number", name(t)});
         }
         return builtin(n, Builtin::Convert, to);
@@ -1781,10 +1792,7 @@ private:
             info(self).want = content_changeable(self) ? types_.make(TypeKind::Inout, {owner}) : type::Error;
         };
         const auto can_fail = [&](TypeId good) {
-            for (std::uint32_t i = 0; i < program_.enums.size(); ++i)
-                if (names_.text(program_.enums[i].name) == "AllocError" && program_.modules[program_.enums[i].module].is_std)
-                    return types_.make(TypeKind::Result, {good, types_.make(TypeKind::Enum, {}, i)});
-            return good;
+            return types_.make(TypeKind::Result, {good, types_.make(TypeKind::Enum, {}, program_.alloc_error)});
         };
         const auto optional = [&](TypeId of) { return types_.make(TypeKind::Optional, {of}); };
         const TypeKind k = kind(owner);
@@ -1821,10 +1829,27 @@ private:
                 arguments(n, w, args, {type::Str});
                 return builtin(n, Builtin::TextSplit, type::Pieces);
             }
+            if (w == "parse") {
+                reads();
+                arguments(n, w, args, {});
+                TypeId number = types_.new_var(VarKind::Any);
+                if (type_args != kNoNode) {
+                    const auto written = ast().children(type_args);
+                    if (written.size() != 1) diag_.report(msg("E0265"), at(type_args), {"parse", "1", std::to_string(written.size())});
+                    number = resolver_.type_of(place(), written[0]);
+                }
+                later(Later::Known, n, number);
+                later(Later::Number, type_args == kNoNode ? n : ast().children(type_args)[0], number);
+                return builtin(n, Builtin::TextParse, types_.make(TypeKind::Result, {number, types_.make(TypeKind::Enum, {}, program_.number_error)}));
+            }
             if (owner == type::String && w == "push") return changes(), arguments(n, w, args, {type::Str}), builtin(n, Builtin::TextPush, type::Void);
             if (owner == type::String && w == "try_push")
                 return changes(), arguments(n, w, args, {type::Str}), builtin(n, Builtin::TextTryPush, can_fail(type::Void));
             if (owner == type::String && w == "clear") return changes(), arguments(n, w, args, {}), builtin(n, Builtin::Clear, type::Void);
+        }
+        if (w == "fixed" && (is_float(owner) || (k == TypeKind::Var && types_.var_kind(owner) == VarKind::Float))) {
+            info(self).want = owner;
+            return arguments(n, w, args, {type::Usize}), builtin(n, Builtin::FloatFixed, type::String);
         }
         if (k == TypeKind::List || k == TypeKind::Slice || k == TypeKind::Array) {
             const TypeId item = types_.arg(owner);
@@ -1881,10 +1906,10 @@ private:
         // Methods of SPEC 3.5 that come in a later step.
         constexpr std::string_view later_lists[] = {"split_at", "with_two", "retain",  "filter", "map",      "sum",  "count", "collect",
                                                     "sort",     "sort_by",  "reverse", "find",   "contains", "join"};
-        constexpr std::string_view later_texts[] = {"find", "starts_with", "ends_with", "replace", "upper", "lower", "parse"};
+        constexpr std::string_view later_texts[] = {"find", "starts_with", "ends_with", "replace", "upper", "lower"};
         const auto is_later = [&](const auto& list) { return std::find(std::begin(list), std::end(list), w) != std::end(list); };
         const bool many = k == TypeKind::List || k == TypeKind::Slice || k == TypeKind::Array || k == TypeKind::Pieces;
-        if ((many && is_later(later_lists)) || (is_text(owner) && is_later(later_texts)) || (is_numeric(owner) && w == "fixed")) {
+        if ((many && is_later(later_lists)) || (is_text(owner) && is_later(later_texts))) {
             diag_.report(msg("E0205"), at(word), {std::string(w) + "()"});
             return type::Error;
         }
@@ -2140,6 +2165,9 @@ private:
                 break;
             case Later::Integer:
                 if (!is_integer(t)) diag_.report(msg("E0230"), where, {"an operator on whole numbers", name(t)});
+                break;
+            case Later::Number:
+                if (!open_inside(t) && !is_number(t)) diag_.report(msg("E0210"), where, {"a number", name(t)});
                 break;
             case Later::Show:
                 if (open_inside(t)) break; // reported below

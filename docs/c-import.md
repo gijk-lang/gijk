@@ -27,7 +27,7 @@ pub fn main():
 ```
 
 ```text
-$ gijk run check.gijk -lz
+$ gijk run -lz check.gijk
 907060870
 made for zlib true
 ```

@@ -28,6 +28,14 @@
 #include <utility>
 #include <vector>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace {
 
 namespace fs = std::filesystem;
@@ -36,7 +44,7 @@ using namespace gijk;
 constexpr std::string_view kHelp =
     "Usage: gijk <command> [options] [files]\n"
     "\n"
-    "  gijk run file.gijk                      run a program\n"
+    "  gijk run [options] file.gijk [words]    run a program; it gets the words with process.args()\n"
     "  gijk build [options] file.gijk          make a program that runs without gijk\n"
     "  gijk check [--json] file.gijk           look for mistakes in a program, without running it\n"
     "  gijk audit file.gijk                    list the code that gijk cannot check: @trusted functions and C headers\n"
@@ -362,10 +370,15 @@ private:
         options.optimize = run ? "-O1" : "-O2";
         std::string out;
         std::optional<Argument> path;
+        std::vector<std::string> words;
         bool only_c = false, library = false;
         const std::string command = args_[0].text;
         for (std::size_t i = 1; i < args_.size(); ++i) {
             const std::string& a = args_[i].text;
+            if (run && path) { // the rest is for the program
+                words.push_back(a);
+                continue;
+            }
             if (folder_option(i)) continue;
             if (a.starts_with("-l") || a.starts_with("-L")) {
                 if (a.size() > 2) options.link.push_back(a);
@@ -420,7 +433,9 @@ private:
 #endif
         std::string used;
         if (!compiled(compile_c(*folder, code, program_file, options, used), used, path->at, options.imports_c)) return show(kFailed);
-        return run ? run_program({program_file.string()}) : kDone;
+        if (!run) return kDone;
+        words.insert(words.begin(), program_file.string());
+        return run_program(words);
     }
 
     // `gijk build --lib`: `out` is a folder and a name, such as "build/shop".
@@ -505,5 +520,8 @@ private:
 } // namespace
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8); // messages show code and names in every language
+#endif
     return Command(std::vector<std::string>(argv + std::min(argc, 1), argv + argc)).run();
 }

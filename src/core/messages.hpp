@@ -503,7 +503,7 @@ inline constexpr std::array kMessages{
         "`$0` is not in this version of gijk",
         "there is no such part of the standard library yet",
         {},
-        "this version has `std.fs` and `std.io`",
+        "this version has `std.fs`, `std.io`, `std.process`, `std.random` and `std.time`",
     },
     CodeInfo{
         "E0208",
@@ -529,6 +529,16 @@ inline constexpr std::array kMessages{
         "this is `$1`",
         {"`$0` is needed because of this", "it became `$1` here"},
         "change one of the two places so that both have the same type",
+    },
+    // $0 the number type, $1 the text
+    CodeInfo{
+        "E0210",
+        Stage::FirstDay,
+        "expected a number, but this is text",
+        "this is text",
+        {},
+        "turn it into a number with `try $1.parse<$0>()`",
+        "text",
     },
     CodeInfo{
         "E0211",
