@@ -881,10 +881,11 @@ private:
             const std::string x = value(args[0]);
             return "(void *)" + member(is_pointer(self) ? follow(x) : x, text ? "data" : "items");
         }
-        case Builtin::ReadFile: return "gijk_read_file(" + all_here;
-        case Builtin::Print: case Builtin::Format: case Builtin::Convert: break;
+        case Builtin::TextParse: return helper(types_.arg(t), "parse") + '(' + all_here;
+        case Builtin::FloatFixed: return "gijk_fixed(" + all_here;
+        case Builtin::Print: case Builtin::Format: case Builtin::Convert: return "";
+        default: return std::string(std_function(b).c) + '(' + (args.empty() ? "" : all + ", ") + spot + ')';
         }
-        return "";
     }
 
     // ---- Start of the program ----
@@ -923,7 +924,7 @@ private:
         decl_ = &f;
         with_.clear();
         const std::string name = instance(program_.main, {});
-        std::string out = "int main(void) {\n    gijk_start(gijk_recursive, sizeof gijk_recursive / sizeof *gijk_recursive - 1);\n";
+        std::string out = "int main(int argument_count, char **arguments) {\n    gijk_start(argument_count, arguments, gijk_recursive, sizeof gijk_recursive / sizeof *gijk_recursive - 1);\n";
         if (f.error == type::None) return out + "    " + name + "();\n    return gijk_finish();\n}\n";
         const TypeId result = result_of(f), error = types_.arg(result, 1);
         out += "    " + declare(type(result), "result") + " = " + name + "();\n    if (result.ok) return gijk_finish();\n    GijkString message = gijk_string_new(nullptr);\n";

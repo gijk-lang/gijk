@@ -183,8 +183,8 @@ All of these are library functions. A failure that can happen in normal use is a
 | Module | Functions |
 | :--- | :--- |
 | `std.fs` | `read_text`, `write_text(path, text)`, `append_text(path, text)`, `exists`, `remove`, `make_dir`, `list_dir`, `glob` |
-| `std.time` | `now()` is the date and time in UTC. `seconds()` measures how long something takes. `sleep(seconds)` waits. |
-| `std.random` | `between(a, b)` includes both ends. `float()`, `pick(xs)`, `shuffle(inout xs)`. `Random.seeded(n)` gives the same numbers every time. |
+| `std.time` | `now() -> DateTime` is the date and time in UTC. `seconds()` measures how long something takes. `sleep(seconds)` waits. |
+| `std.random` | `between(a, b)` includes both ends. `float()`, `pick(xs) -> ?view T`, `shuffle(inout xs)`. `Random.seeded(n)` gives the same numbers every time. |
 | `std.process` | `args()`, `env(name) -> ?String`, `run(program, args) -> Output ! ProcessError` |
 | `std.test` | `is_true(x)`, `equal(got, want)`, `near(got, want, distance)` for floats |
 
