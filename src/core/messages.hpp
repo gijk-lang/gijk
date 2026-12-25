@@ -435,6 +435,15 @@ inline constexpr std::array kMessages{
         {},
         "write it like this: `$F`",
     },
+    // $0 name of the attribute
+    CodeInfo{
+        "E0129",
+        Stage::WhenNeeded,
+        "a function inside a struct cannot have an attribute",
+        "`@$0` cannot be here",
+        {},
+        "write a function outside the struct with `@$0`, and call it from this one",
+    },
 
     // ---- Memory rules ----
     // $0 value, $1 container, $2 region of the container, $3 region of the value, $4 fixed expression
