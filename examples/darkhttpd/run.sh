@@ -4,7 +4,7 @@
 #   ./run.sh build            get darkhttpd, and build it with its own parser and with the Gijk one
 #   ./run.sh tests            the tests of darkhttpd, for both (not as root)
 #   ./run.sh compare          both parsers on a million random requests, in one program
-#   ./run.sh fuzz [s] [seed]  libFuzzer looks for a request that they read differently , for s seconds (86400 is a day)
+#   ./run.sh fuzz [s] [seed]  libFuzzer looks for a request that they read differently, for s seconds (86400 is a day)
 #   ./run.sh speed            nanoseconds for one request
 #   ./run.sh size             bytes and lines of code
 #

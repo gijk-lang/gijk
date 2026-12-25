@@ -1,7 +1,7 @@
 # Gijk Language Specification: SPEC v0.4.1
 
-This file is Part 3 of the Gijk Master Plan v9.1 (24 December 2026). `DECISIONS.md` lists the places where this file is
-newer than the plan. Everywhere else the plan wins.
+This file is Part 3 of the Gijk Master Plan v9.1, in its text of 25 December 2026. `DECISIONS.md` says why some rules are as they
+are.
 
 ## 3.1 Grammar
 
@@ -124,7 +124,7 @@ pub fn main() -> void ! Error:
 - A result that looks at something, such as `str` or `view T`, comes from the only `view`, `str` or `inout` parameter.
 - A result that owns its memory comes from the only parameter that can give it some, when that one is passed by value: `fn person(name: String) -> Person`. Numbers and views do not count, because they give no memory.
 
-In every other case it is written, `-> Person from first, last`, when the result does hold one of them. The result is usable while everything after `from` is there. The second rule differs from section 2.5 of the plan, which always asks for `from`; see DECISIONS.md.
+In every other case it is written, `-> Person from first, last`, when the result does hold one of them. The result is usable while everything after `from` is there. A function that only reads a text and makes a new one takes `str`, not `String`; then its result depends on nothing.
 
 ## 3.5 Core library contracts
 
