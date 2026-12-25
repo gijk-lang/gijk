@@ -1,0 +1,37 @@
+fn sort(xs: inout List<i64>):
+    quick(inout xs[..])
+
+fn quick(xs: inout [i64]):
+    if xs.len < 2:
+        return
+    let pivot = xs[xs.len / 2]
+    var i = 0
+    var j = xs.len - 1
+    while true:
+        while xs[i] < pivot:
+            i += 1
+        while xs[j] > pivot:
+            j -= 1
+        if i >= j:
+            break
+        xs.swap(i, j)
+        i += 1
+        j -= 1
+    quick(inout xs[..i])
+    quick(inout xs[i..])
+
+pub fn main():
+    var xs = List<i64>.new()
+    var seed: u64 = 42
+    for _ in 0..2000:
+        seed = seed *% 6364136223846793005 +% 1442695040888963407
+        xs.append(i64(seed >> 50))
+    sort(inout xs)
+    var sorted = true
+    for i in 1..xs.len:
+        if xs[i - 1] > xs[i]:
+            sorted = false
+    print("{sorted} {xs.len}")
+    var few = [3, 1, 2, 3, 0]
+    sort(inout few)
+    print("{few}")

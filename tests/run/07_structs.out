@@ -1,0 +1,3 @@
+12 Point.{ x: 7, y: 5 }
+Line.{ from_point: Point.{ x: 7, y: 5 }, to_point: Point.{ x: 101, y: 2 }, name: "first line" }
+first line changed

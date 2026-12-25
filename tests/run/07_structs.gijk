@@ -1,0 +1,31 @@
+struct Point:
+    x: i64
+    y: i64 = 0
+
+    fn sum(self: view Point) -> i64:
+        return self.x + self.y
+
+    fn move_by(self: inout Point, dx: i64, dy: i64):
+        self.x += dx
+        self.y += dy
+
+    fn at(x: i64) -> Point:
+        return Point.{ x: x }
+
+struct Line:
+    from_point: Point
+    to_point: Point
+    name: String
+
+pub fn main():
+    var p = Point.at(3)
+    p.move_by(4, 5)
+    print("{p.sum()} {p}")
+    var line = Line.{ from_point: p, to_point: Point.{ x: 1, y: 1 }, name: "first" }
+    line.to_point.x = 100
+    line.name.push(" line")
+    line.to_point.move_by(1, 1)
+    print("{line}")
+    let other = line.copy()
+    line.name = "changed"
+    print("{other.name} {line.name}")

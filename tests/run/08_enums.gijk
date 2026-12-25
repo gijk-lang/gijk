@@ -1,0 +1,33 @@
+enum Shape:
+    Circle(r: f64)
+    Rect(w: f64, h: f64)
+    Empty
+
+enum Color:
+    Red
+    Green
+    Blue
+
+fn area(s: view Shape) -> f64:
+    return match s:
+        Circle(r) -> 3.0 * r * r
+        Rect(w, h) -> w * h
+        Empty -> 0.0
+
+fn next(c: Color) -> Color:
+    match c:
+        Red:
+            return Color.Green
+        Green:
+            return Color.Blue
+        Blue:
+            return Color.Red
+
+pub fn main():
+    let shapes = [Shape.Circle(2.0), Shape.Rect(2.0, 4.5), Shape.Empty]
+    for s in shapes:
+        print("{s} {area(s)}")
+    var c = Color.Red
+    for _ in 0..4:
+        print("{c} {c == Color.Green}")
+        c = next(c)

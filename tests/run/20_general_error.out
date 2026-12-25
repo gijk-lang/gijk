@@ -1,0 +1,4 @@
+0: 5
+1: Problem.TooLarge(n: 50)
+2: Problem.TooLarge(n: 3)
+3: FileError.NotFound(path: "no/such/file")

@@ -1,0 +1,16 @@
+// Groups words by their length.
+pub fn main():
+    var groups = Map<usize, List<String>>.new()
+    for word in "the quick brown fox jumps over the lazy dog".split():
+        if not groups.contains(word.len):
+            groups.insert(word.len, List<String>.new())
+        match groups.get_mut(word.len):
+            none -> print("cannot be")
+            group -> group.append(word.copy())
+    for n in 0..10:
+        match groups.get(n):
+            none:
+                continue
+            group -> print("{n}: {group}")
+    let old = groups.insert(3, ["new"])
+    print("{old}")

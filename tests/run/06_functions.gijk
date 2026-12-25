@@ -1,0 +1,30 @@
+// Types come from the calls, names can be given, and order does not matter.
+pub fn main():
+    print("{area(3, 4)}")
+    print("{power(base = 2, exponent = 10)}")
+    print("{fib(20)}")
+    print("{is_even(10)} {is_even(7)}")
+
+fn area(w, h):
+    return w * h
+
+fn power(base: i64, exponent: i64) -> i64:
+    var result = 1
+    for _ in 0..exponent:
+        result *= base
+    return result
+
+fn fib(n: i64) -> i64:
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+fn is_even(n: i64) -> bool:
+    if n == 0:
+        return true
+    return is_odd(n - 1)
+
+fn is_odd(n: i64) -> bool:
+    if n == 0:
+        return false
+    return is_even(n - 1)

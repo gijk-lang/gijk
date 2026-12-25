@@ -1,0 +1,4 @@
+1000 gijk 2.5 7 240
+FILE.{ int: 1, NULL: 2 } 8
+printf x
+3 4 5 0

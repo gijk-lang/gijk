@@ -1,0 +1,44 @@
+// `drop` runs when a value ends: in reverse order, and exactly once.
+struct Noisy:
+    name: String
+
+    fn drop(self: inout Noisy):
+        print("end of {self.name}")
+
+struct Both:
+    first: Noisy
+    second: Noisy
+
+fn noisy(name: str) -> Noisy:
+    return Noisy.{ name: name.copy() }
+
+fn eat(n: Noisy):
+    print("eating {n.name}")
+
+fn maybe(go: bool) -> i64:
+    let a = noisy("a")
+    let b = noisy("b")
+    if go:
+        eat(b)
+        return 1
+    print("not eaten")
+    return 2
+
+pub fn main():
+    print("{maybe(true)}")
+    print("{maybe(false)}")
+    let both = Both.{ first: noisy("one"), second: noisy("two") }
+    var x = noisy("old")
+    x = noisy("new")
+    print("x is {x.name}")
+    var list = [noisy("l0"), noisy("l1")]
+    list.append(noisy("l2"))
+    let last = list.pop()
+    list.clear()
+    print("list is empty")
+    for i in 0..2:
+        let inside = noisy("loop {i}")
+        if i == 0:
+            continue
+        print("in {inside.name}")
+    print("last lines")

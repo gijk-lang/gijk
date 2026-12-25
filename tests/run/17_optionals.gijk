@@ -1,0 +1,35 @@
+struct User:
+    name: String
+    boss: ?String
+
+fn find(xs: view List<i64>, wanted: i64) -> ?usize:
+    for i in 0..xs.len:
+        if xs[i] == wanted:
+            return i
+    return none
+
+fn boss_of(u: view User) -> String:
+    return match u.boss:
+        none -> "nobody"
+        boss -> boss.copy()
+
+fn twice(n: ?i64) -> ?i64:
+    if n == none:
+        return none
+    return n * 2
+
+pub fn main():
+    let xs = [4, 8, 15]
+    let at = find(xs, 15)
+    if at != none:
+        print("at {at}")
+    print("{find(xs, 7) == none} {find(xs, 8) ?? 99}")
+    print("{twice(21)} {twice(none)}")
+    let a = User.{ name: "Ada", boss: none }
+    let b = User.{ name: "Bo", boss: "Ada" }
+    print("{boss_of(a)} {boss_of(b)}")
+    print("{a} {b}")
+    var maybe: ?String = "x"
+    maybe = none
+    maybe = "y"
+    print("{maybe}")

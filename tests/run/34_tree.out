@@ -1,0 +1,7 @@
+root
+  a
+  b
+    c
+    d
+1 5 Tree.{ name: "root", children: [Tree.{ name: "a", children: [] }, Tree.{ name: "b", children: [Tree.{ name: "c", children: [] }, Tree.{ name: "d", children: [] }] }] }
+Book.{ chapters: {"one": Book.{ chapters: {} }} }

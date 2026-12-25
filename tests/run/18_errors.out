@@ -1,0 +1,6 @@
+1201
+nothing to read
+bad digit x
+-1
+22
+ParseError.BadDigit(text: "9")

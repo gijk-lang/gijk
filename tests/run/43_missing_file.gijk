@@ -1,0 +1,13 @@
+import std.io
+
+pub fn main() -> void ! Error:
+    let text = io.read_file("book.txt") catch |e|:
+        print("never {e}")
+        return
+    print("{text.len > 1000}")
+    let more = io.read_file("missing.txt") catch |e| match e:
+        NotFound(path) -> "{path} is not there"
+        _ -> "other problem"
+    print("{more}")
+    let last = try io.read_file("parts")
+    print("{last}")

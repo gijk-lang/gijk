@@ -1,0 +1,26 @@
+fn sqrt(x: f64) -> f64:
+    var guess = x
+    for _ in 0..60:
+        guess = (guess + x / guess) / 2.0
+    return guess
+
+fn mean(xs: view List<f64>) -> f64:
+    var sum = 0.0
+    for x in xs:
+        sum += x
+    return sum / f64(xs.len)
+
+pub fn main():
+    print("{sqrt(2.0)} {sqrt(9.0)}")
+    let xs = [1.5, 2.5, 4.0]
+    let m = mean(xs)
+    print("{m}")
+    var spread = 0.0
+    for x in xs:
+        spread += (x - m) * (x - m)
+    print("{spread} {xs}")
+    let small: [f32; 3] = [0.1, 0.2, 0.3]
+    var total: f32 = 0.0
+    for x in small:
+        total += x
+    print("{total} {total * 2.0}")

@@ -1,0 +1,2 @@
+{"name":"gijk","tags":["fast",null,true],"size":1.5}
+Json.Object(fields: [("name", Json.Text(s: "gijk")), ("tags", Json.Items(list: [Json.Text(s: "fast"), Json.Null, Json.Bool(b: true)])), ("size", Json.Number(n: 1.5))])

@@ -1,7 +1,9 @@
 // The gijk command.
+#include "codegen/c23_emitter.hpp"
 #include "core/diag.hpp"
 #include "core/interner.hpp"
 #include "core/source.hpp"
+#include "driver/c_compiler.hpp"
 #include "fmt/printer.hpp"
 #include "hir/hir.hpp"
 #include "sema/checker.hpp"
@@ -25,8 +27,17 @@ using namespace gijk;
 constexpr std::string_view kHelp =
     "Usage: gijk <command> [options] [files]\n"
     "\n"
+    "  gijk run file.gijk                      run a program\n"
+    "  gijk build [options] file.gijk          make a program that runs without gijk\n"
     "  gijk check file.gijk                    look for mistakes in a program, without running it\n"
     "  gijk fmt [--check] [files or folders]   write files in the standard layout\n"
+    "\n"
+    "Options of gijk build and gijk run:\n"
+    "  -o name                                 the name of the program (only build)\n"
+    "  --emit-c                                write the C code and stop (only build)\n"
+    "  -O0 -O1 -O2 -O3                         how much to optimize; build uses -O2 and run uses -O1\n"
+    "  --sanitize                              also stop on mistakes in memory use\n"
+    "  --cc=name                               the C compiler to use, otherwise clang, gcc or cc\n"
     "\n"
     "gijk check --dump-hir also shows the program in small steps, with every move, copy, drop and check.\n"
     "gijk fmt takes every .gijk file in this folder and the folders in it when no name is given.\n"
@@ -158,6 +169,8 @@ public:
         }
         if (args_[0].text == "fmt") return format_files();
         if (args_[0].text == "check") return check();
+        if (args_[0].text == "build") return build(false);
+        if (args_[0].text == "run") return build(true);
         diag_.report(msg("E0902"), args_[0].at, {args_[0].text});
         return show(kWrongUse);
     }
@@ -194,17 +207,83 @@ private:
         }
         if (!path && !diag_.has_errors()) diag_.report(msg("E0907"), args_[0].at, {"check"});
         if (diag_.has_errors()) return show(kWrongUse);
-        const std::optional<FileId> file = load(*path);
-        if (!file) return show(kFailed);
-        Program program = analyze(sources_, *file, names_, diag_, read_file, false);
-        if (diag_.has_errors()) return show(kFailed);
-        std::vector<hir::Function> functions = hir::lower(program, sources_, names_);
-        hir::check_moves(program, names_, functions, diag_);
+        Program program;
+        std::vector<hir::Function> functions;
+        const bool fine = compile(*path, false, program, functions);
         if (dump)
             for (const hir::Function& f : functions)
                 if (!program.modules[program.functions[f.decl].module].is_std)
                     std::printf("%s\n", hir::dump(program, names_, f).c_str());
-        return show(diag_.has_errors() ? kFailed : kDone);
+        return show(fine ? kDone : kFailed);
+    }
+
+    // Everything up to the program in small steps. False when there are errors.
+    bool compile(const Argument& path, bool needs_main, Program& program, std::vector<hir::Function>& functions) {
+        const std::optional<FileId> file = load(path);
+        if (!file) return false;
+        program = analyze(sources_, *file, names_, diag_, read_file, needs_main);
+        if (diag_.has_errors()) return false;
+        functions = hir::lower(program, sources_, names_);
+        hir::check_moves(program, names_, functions, diag_);
+        return !diag_.has_errors();
+    }
+
+    // `gijk build` and `gijk run`.
+    int build(bool run) {
+        CompileOptions options;
+        options.optimize = run ? "-O1" : "-O2";
+        std::string out;
+        std::optional<Argument> path;
+        bool only_c = false;
+        const std::string command = args_[0].text;
+        for (std::size_t i = 1; i < args_.size(); ++i) {
+            const std::string& a = args_[i].text;
+            if (a == "-O0" || a == "-O1" || a == "-O2" || a == "-O3") options.optimize = a;
+            else if (a == "--sanitize") options.sanitize = true;
+            else if (a.starts_with("--cc=") && a.size() > 5) options.compiler = a.substr(5);
+            else if (a == "--emit-c" && !run) only_c = true;
+            else if (a == "-o" && !run) {
+                if (i + 1 == args_.size()) diag_.report(msg("E0910"), args_[i].at, {a});
+                else out = args_[++i].text;
+            } else if (a.starts_with('-')) unknown_option(args_[i]);
+            else if (path) diag_.report(msg("E0907"), args_[i].at, {command});
+            else path = args_[i];
+        }
+        if (!path && !diag_.has_errors()) diag_.report(msg("E0907"), args_[0].at, {command});
+        if (diag_.has_errors()) return show(kWrongUse);
+
+        Program program;
+        std::vector<hir::Function> functions;
+        if (!compile(*path, true, program, functions)) return show(kFailed);
+        show(kDone); // warnings
+        const std::string code = emit_c(program, sources_, names_, functions);
+        if (out.empty()) out = fs::path(path->text).stem().string();
+
+        if (only_c) {
+            const fs::path file = out.ends_with(".c") ? out : out + ".c";
+            const fs::path header = file.parent_path() / "gijk_rt.h";
+            const bool code_fine = write_file(file, code);
+            if (code_fine && write_file(header, runtime_header())) return kDone;
+            diag_.report(msg("E0905"), path->at, {(code_fine ? header : file).generic_string(), "the file cannot be opened"});
+            return show(kFailed);
+        }
+
+        const std::optional<TempFolder> folder = TempFolder::make();
+        if (!folder) {
+            diag_.report(msg("E0905"), path->at, {"the folder for temporary files", "no new folder can be made there"});
+            return show(kFailed);
+        }
+        fs::path program_file = run ? folder->path() / "program" : fs::path(out);
+#ifdef _WIN32
+        if (program_file.extension() != ".exe") program_file += ".exe";
+#endif
+        std::string used;
+        switch (compile_c(*folder, code, program_file, options, used)) {
+        case CompileResult::Done: break;
+        case CompileResult::NoCompiler: diag_.report(msg("E0908"), args_[0].at, {used}); return show(kFailed);
+        case CompileResult::Failed: diag_.report(msg("E0909"), path->at, {used}); return show(kFailed);
+        }
+        return run ? run_program({program_file.string()}) : kDone;
     }
 
     void unknown_option(const Argument& a) { diag_.report(msg("E0903"), a.at, {a.text, args_[0].text}); }

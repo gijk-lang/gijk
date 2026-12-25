@@ -1,0 +1,36 @@
+// A type may contain a list of itself.
+struct Tree:
+    name: String
+    children: List<Tree>
+
+    fn count(self: view Tree) -> i64:
+        var n = 1
+        for child in self.children:
+            n += child.count()
+        return n
+
+    fn show(self: view Tree, depth: i64):
+        var space = String.new()
+        for _ in 0..depth:
+            space.push("  ")
+        print("{space}{self.name}")
+        for child in self.children:
+            child.show(depth + 1)
+
+struct Book:
+    chapters: Map<String, Book>
+
+fn leaf(name: str) -> Tree:
+    return Tree.{ name: name.copy(), children: [] }
+
+pub fn main():
+    var root = leaf("root")
+    root.children.append(leaf("a"))
+    root.children.append(Tree.{ name: "b", children: [leaf("c"), leaf("d")] })
+    root.show(0)
+    let second = root.copy()
+    root.children.clear()
+    print("{root.count()} {second.count()} {second}")
+    var book = Book.{ chapters: Map<String, Book>.new() }
+    book.chapters.insert("one", Book.{ chapters: Map<String, Book>.new() })
+    print("{book}")

@@ -1,0 +1,2 @@
+stopped: 0 - 1 does not fit in `usize`
+  --> parts/checks.gijk:2

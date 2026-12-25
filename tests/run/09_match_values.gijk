@@ -1,0 +1,26 @@
+fn word(n: i64) -> str:
+    return match n:
+        0 -> "none"
+        1 -> "one"
+        2, 3 -> "a few"
+        x if x < 0 -> "below zero"
+        x if x > 100 -> "very many"
+        _ -> "many"
+
+fn answer(s: str) -> i64:
+    return match s:
+        "yes", "y" -> 1
+        "no" -> 0
+        _ -> -1
+
+fn flag(b: bool) -> str:
+    return match b:
+        true -> "on"
+        false -> "off"
+
+pub fn main():
+    for n in -1..5:
+        print("{n} {word(n)}")
+    print("{word(500)}")
+    print("{answer("yes")} {answer("y")} {answer("no")} {answer("maybe")}")
+    print("{flag(true)} {flag(false)}")

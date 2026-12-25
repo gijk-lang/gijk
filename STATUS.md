@@ -2,7 +2,7 @@
 
 What works now. Updated after every step of the Gijk Master Plan v9.1.
 
-**Current step:** 2.3 (Runtime), Phase 2. Gate 1 passed on 25 December 2026.
+**Current step:** 2.4 (C23 emitter), Phase 2. Gate 1 passed on 25 December 2026.
 
 ## Works
 
@@ -30,6 +30,12 @@ What works now. Updated after every step of the Gijk Master Plan v9.1.
   taking a part out of a value are errors (E0310 to E0314). Values end in reverse order on every way out of a block.
 - `runtime/gijk_rt.h`: the C23 runtime in one header, with regions, `List`, `String`, `Map`, `Pool`, checked arithmetic and
   `gijk_trap`. Tested in C with clang and gcc under ASan and UBSan, compiled freestanding, and run as wasm32.
+- `gijk run file.gijk` and `gijk build file.gijk`: functions, structs, enums, `match`, `List`, `Map`, `Pool`, `String`, regions,
+  optionals, errors and generics. A bad index, an overflow, a division by zero and a conversion that does not fit stop the
+  program with the Gijk file and line. `gijk build --emit-c` writes the C code.
+- `Error`: a general error type that takes in every other error, for `main` and scripts.
+- `tests/run/`: 50 programs with their output. Each one is compiled with clang and gcc, at `-O0` with sanitizers and at `-O3`.
+- `docs/first-hour.md`: the first page for new users. The tests run its programs and compare what it shows.
 - `bench/parse.cpp`: measures lexing plus parsing of 100,000 generated lines on one core. Release builds took 30 to 52 ms
   (medians) on a shared cloud machine, an Intel Xeon at 2.3 GHz, with gcc 13 and clang 18 on 25 December 2026. The gate of
   Phase 1 is 100 ms, the later goal is 20 ms.
@@ -37,7 +43,10 @@ What works now. Updated after every step of the Gijk Master Plan v9.1.
 
 ## Does not work yet
 
-- Programs do not run yet: that is step 2.4.
+- **Memory safety.** The region checker is Phase 3. Until then, a view of a list that then grows, or a map that changes inside a
+  `for` over it, can read memory that is gone. `gijk run --sanitize` finds many of these cases while the program runs.
+- A function that calls itself without end ends the program without a message from Gijk.
+- Programs cannot read arguments or the keyboard yet.
 - `gijk fmt` does not split long lines.
 - These parts of the language give E0205, "does not work in this version yet": closures, `parallel`, `comptime`, `contract`,
   `extern`, `any`, functions as types, every attribute, `Set`, `vec`, and the list functions that need closures.
@@ -52,7 +61,7 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-Expected last lines: `100% tests passed`, with 17 tests with clang and gcc installed.
+Expected last lines: `100% tests passed`, with 19 tests when clang and gcc are installed.
 
 Speed, in a release build:
 
