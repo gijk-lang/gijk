@@ -36,6 +36,31 @@ bool Program::is_copy(TypeId t) {
     }
 }
 
+bool Program::copies(TypeId t, unsigned depth) {
+    t = types.shallow(t);
+    switch (types.kind(t)) {
+    case TypeKind::Region: case TypeKind::Param: case TypeKind::Inout: return false;
+    case TypeKind::Struct: case TypeKind::Enum: {
+        if (depth > 20) return true;
+        const std::uint32_t d = types.data(t);
+        if (types.kind(t) == TypeKind::Struct) {
+            if (structs[d].drop != kNoIndex) return false;
+            for (const Field& f : structs[d].fields)
+                if (!copies(field_type(t, f), depth + 1)) return false;
+            return true;
+        }
+        for (const EnumCase& c : enums[d].cases)
+            for (const Field& f : c.fields)
+                if (!copies(field_type(t, f), depth + 1)) return false;
+        return true;
+    }
+    default:
+        for (std::size_t i = 0; i < types.args(t).size(); ++i)
+            if (!copies(types.arg(t, i), depth + 1)) return false;
+        return true;
+    }
+}
+
 namespace {
 
 constexpr std::array<std::string_view, 21> kPlain{"_",   "_",     "nothing", "void", "bool", "i8",    "i16",
