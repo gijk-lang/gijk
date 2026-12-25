@@ -50,7 +50,9 @@ std::string problem(const CodeInfo& m) {
             if (text[i] == '$' && (i + 1 == text.size() || !(std::isdigit(static_cast<unsigned char>(text[i + 1])) ||
                                                             text[i + 1] == 'F')))
                 return "unknown placeholder";
-        const std::set<std::string> words = words_of(text);
+        std::string own(text); // `.parse<i64>()` is a function that programs use, so its name may be there
+        for (std::size_t at; (at = own.find(".parse<")) != std::string::npos;) own.erase(at, 7);
+        const std::set<std::string> words = words_of(own);
         for (const std::string_view w : jargon)
             if (words.contains(std::string(w))) return "compiler word: " + std::string(w);
         if (m.stage == Stage::WhenNeeded) continue;

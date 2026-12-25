@@ -8,8 +8,11 @@
 #include "sema/c_header.hpp"
 #include "sema/types.hpp"
 
+#include <array>
 #include <cstdint>
+#include <iterator>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -26,9 +29,37 @@ enum class Builtin : std::uint8_t {
     TextLines, TextSplit, TextTrim, TextContains, TextAsStr, TextPush, TextTryPush,
     PoolInsert, PoolGet, PoolGetMut, PoolRemove,
     RegionReset,
+    TextParse, FloatFixed,
     RawOf, RawNull, RawIsNull, RawBytes, CText, // rawptr and c_str
-    ReadFile, // only for the standard library
+    // Only for the standard library. kStdFunctions has them in the same order.
+    ReadFile, ReadLine, ShowQuestion, ArgumentCount, Argument, UnixTime, Seconds, Sleep, RandomStart, RandomBetween, RandomFloat,
 };
+
+// A function of the runtime that the Gijk code of the standard library calls by its name.
+struct StdFunction {
+    std::string_view word, c;
+    TypeId result;
+    std::array<TypeId, 3> params{}; // None after the last one
+    int changes = -1;               // the parameter that is `inout`
+};
+inline constexpr StdFunction kStdFunctions[] = {
+    {"read_file_into", "gijk_read_file", type::I64, {type::Str, type::String}, 1},
+    {"read_line_into", "gijk_read_line", type::I64, {type::String}, 0},
+    {"show_question", "gijk_show_question", type::Void, {type::Str}},
+    {"argument_count", "gijk_argument_count", type::Usize},
+    {"argument_into", "gijk_argument", type::Void, {type::Usize, type::String}, 1},
+    {"unix_time", "gijk_unix_time", type::I64},
+    {"clock_seconds", "gijk_seconds", type::F64},
+    {"wait_seconds", "gijk_sleep", type::Void, {type::F64}},
+    {"random_start", "gijk_random_start", type::I64},
+    {"random_between", "gijk_random_between", type::I64, {type::I64, type::I64, type::I64}, 0},
+    {"random_float", "gijk_random_float", type::F64, {type::I64}, 0},
+};
+constexpr bool is_std_function(Builtin b) { return b >= Builtin::ReadFile; }
+constexpr const StdFunction& std_function(Builtin b) {
+    return kStdFunctions[static_cast<std::size_t>(b) - static_cast<std::size_t>(Builtin::ReadFile)];
+}
+static_assert(std::size(kStdFunctions) == static_cast<std::size_t>(Builtin::RandomFloat) - static_cast<std::size_t>(Builtin::ReadFile) + 1);
 
 enum class RefKind : std::uint8_t {
     None,
@@ -190,7 +221,8 @@ struct Program {
     std::vector<SymId> type_params;
     std::vector<std::vector<TypeId>> type_lists{{}};
     std::uint32_t main = kNoIndex; // index into functions
-    std::uint32_t general_error = kNoIndex; // index into structs
+    std::uint32_t general_error = kNoIndex, date_time = kNoIndex;                         // of std, indexes into structs
+    std::uint32_t alloc_error = kNoIndex, number_error = kNoIndex, input_error = kNoIndex; // of std, indexes into enums
     TypeTable types;
 
     // Fields of a struct type or of one case, with the type arguments filled in.

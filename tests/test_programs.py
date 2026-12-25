@@ -61,11 +61,13 @@ def check(folder, name, want, temp, flag, env):
     return problems
 
 def guide_programs(guide, temp):
-    """The code blocks of a page. The block after a program with the first line "$ gijk run name" is what it shows."""
+    """The code blocks of a page. The block after a program with the first line "$ gijk run name" is what it shows. Typed
+    lines are in it too, as on a real screen. A comment before the block says what they are, and may replace a part of the program."""
     folder = temp / guide.stem
     folder.mkdir()
-    names = []
-    for kind, block in re.findall(r"^```(\w*)\n(.*?)^```$", guide.read_text(encoding="utf-8"), re.M | re.S):
+    names, page = [], guide.read_text(encoding="utf-8")
+    for found in re.finditer(r"^```(\w*)\n(.*?)^```$", page, re.M | re.S):
+        kind, block = found.groups()
         if kind == "gijk":
             name = re.match(r"// (\w+)\.gijk\n", block)
             if not name: sys.exit(guide.name + ": a program needs its file name in the first line:\n" + block)
@@ -73,13 +75,26 @@ def guide_programs(guide, temp):
         elif kind == "text" and (file := re.match(r"(\w+\.txt):\n", block)):
             (folder / file[1]).write_text(block[file.end():], encoding="utf-8")
         elif kind == "text" and (ran := re.match(r"\$ gijk run (\w+)\.gijk\n", block)):
-            names.append((ran[1], block[ran.end():]))
-    return [(folder, n, out, guide.name) for n, out in names]
+            typed, before = [], page[:found.start()].rstrip()
+            if before.endswith("-->"):
+                comment = re.fullmatch(r"The test types: (.*?)\.(?: It puts (.+) in place of (.+)\.)?", before[before.rindex("<!--") + 4:-3].strip())
+                typed = ["" if t == "and an empty line" else t for t in comment[1].split(", ")]
+                if comment[2]:
+                    program = folder / f"{ran[1]}.gijk"
+                    code = program.read_text(encoding="utf-8")
+                    if code.count(comment[3]) != 1: sys.exit(f"{guide.name}: {comment[3]} must be in {ran[1]}.gijk once")
+                    program.write_text(code.replace(comment[3], comment[2]), encoding="utf-8")
+            names.append((ran[1], block[ran.end():], typed))
+    return [(folder, n, out, guide.name, typed) for n, out, typed in names]
 
-def guide_block(folder, name, want, page):
+def guide_block(folder, name, want, page, typed):
     """Some blocks show an error of the compiler, so the whole screen counts."""
-    ran = subprocess.run([GIJK, "run", f"--cc={CC}", f"{name}.gijk"], cwd=folder, capture_output=True)
+    ran = subprocess.run([GIJK, "run", f"--cc={CC}", f"{name}.gijk"], cwd=folder, capture_output=True, input="".join(t + "\n" for t in typed).encode())
     got = text(ran.stdout) + text(ran.stderr)
+    at = 0
+    for t in typed: # a pipe does not show what somebody types
+        at = re.compile("(?<=[:>] )" + re.escape(t) + "\n").search(want, at).start()
+        want = want[:at] + want[at + len(t) + 1:]
     return [] if got.strip() == want.strip() else [f"{page}, {name}.gijk\n--- got ---\n{got}\n--- the page says ---\n{want}\n-----------"]
 
 def main():

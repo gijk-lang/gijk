@@ -93,6 +93,11 @@ target_link_libraries(gijk PRIVATE gijk_fmt gijk_codegen gijk_cimport gijk_drive
 add_executable(bench_parse EXCLUDE_FROM_ALL bench/parse.cpp)
 target_link_libraries(bench_parse PRIVATE gijk_frontend)
 
+if(MSVC)
+  target_sources(gijk PRIVATE src/cli/utf8.manifest)
+  target_sources(gijk-lsp PRIVATE src/cli/utf8.manifest)
+endif()
+
 install(TARGETS gijk gijk-lsp RUNTIME DESTINATION bin)
 
 if(GIJK_ENABLE_FUZZING)

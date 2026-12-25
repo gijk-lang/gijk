@@ -82,6 +82,9 @@ void inferred_types() {
     CHECK_SAME(types("let xs = [1]\nfor i in 0..xs.len:\n    print(xs[i])"), "xs: List<i64>, i: usize");
     CHECK_SAME(types("let a = match 3:\n    1 -> \"one\"\n    _ -> \"many\""), "a: str");
 
+    // A text becomes the number that is asked for.
+    CHECK_SAME(types("let a = \"1\".parse<u8>() catch 0\nvar b: f32 = 0\nb = \"2.5\".parse() catch 1\nlet c = 2.5.fixed(1)"), "a: u8, b: f32, c: String");
+    CHECK_SAME(checked(body("let a = \"1\".parse() catch 0")).locals, "a: i64");
     // The calls decide the types of private functions.
     CHECK_SAME(checked("fn f(a, b, c):\n    return b\npub fn g():\n    let n = f([1], \"x\", 2.5)\n").locals, "a: view List<i64>, b: str, c: f64");
     CHECK_SAME(checked("fn f(a):\n    let b = a * 2\n    return b\npub fn g() -> u8:\n    return f(4)\n").locals, "a: u8, b: u8");
@@ -124,14 +127,17 @@ const Rejected kRejected[] = {
     {"E0205", "| let a = Set<i64>.new()"},
     {"E0205", "| var a = List<i64>.new()\na.reverse()"},
     {"E0205", "| let a = \"x\".upper()"},
-    {"E0205", "| let a = \"12\".parse<i64>()"},
-    {"E0205", "| let a = 3.14.fixed(1)"},
-    {"E0205", "import std.io\n\nfn a():\n    let b = io.read_line()\n"},
+    {"E0205", "import std.fs\n\nfn a():\n    let b = fs.exists(\"x\")\n"},
     {"E0206", "import nothing.here\n"},
     {"E0207", "import std.http\n"},
     {"E0209", "@fast\nfn a():\n    return\n"},
     {"E0210", "| let a: bool = \"x\""},
     {"E0210", "| let a: [i64; 3] = [1, 2]"},
+    {"E0210", "| let a = i64(\"12\")"},
+    {"E0210", "| let a = \"12\".parse<bool>() catch true"},
+    {"E0210", "| let a = \"12\".parse<String>() catch \"\""},
+    {"E0210", "fn f<T>(t: str) -> T ! NumberError:\n    return try t.parse<T>()\n"},
+    {"E0210", "| let a = 1.5.fixed(\"2\")"},
     {"E0211", "| let a = u8(1)\nlet b: i64 = a", true},
     {"E0211", "| let xs = [1]\nlet n: i64 = xs.len", true},
     {"E0211", "| let a = 1\nlet b = a * 2.5"},

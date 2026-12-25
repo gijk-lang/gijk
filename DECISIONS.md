@@ -300,6 +300,25 @@ can be given away.
 | Install scripts change nothing outside the folder of the user, need no `sudo`, and check the checksum. | A page that says `curl ... \| sh` asks for a lot of trust. |
 | The version is 0.1.0. | It is the version of this phase. |
 
+## Step 4.4: Input, numbers, time, random
+
+| Decision | Reason |
+| --- | --- |
+| `NumberError` and `InputError` show as a sentence: `"abc" is not a number`, `"1.5" is not a whole number`, `"300" is too large for its type`. Other enums, `FileError` too, still show as `FileError.NotFound(path: "x")`. | People who type something see these messages. SPEC 3.4 shows the form of `FileError`. |
+| For `"abc"`, the message is `is not a number`, also when a whole number was asked for. The plan's example says `is not a whole number`. | The plan gives the error only the text, so it cannot know which type was asked for. `is not a number` is true for both. |
+| `NumberError` holds the text without the spaces around it. A message shows at most 60 bytes of it. | A line of many megabytes would fill the screen. |
+| A number below the smallest one of its type is also `TooLarge`. Its message says `too small`. | The plan has two cases. |
+| `parse` accepts `.5` and `5.`, and not `1_000`, `0x10`, `inf` or `nan`. A float nearer to 0 than the smallest one becomes 0. | A sign, digits, a point and an exponent, as the plan says. The rest is as in C and Python. |
+| `NumberError`, `InputError` and `Random` need no `import`. | `FileError` does not either, and SPEC writes `Random.seeded(n)` without a module. |
+| `random.pick(xs)` gives `?view T`: `none` for an empty list. | An empty list happens in normal use, so it must not stop the program. |
+| `random.between(a, b)` also takes the larger number first. | It has one clear meaning, and no way to fail. |
+| Random numbers come from SplitMix64, and too large values are drawn again, so nothing is more likely than the rest. Every thread starts at a random value of the system. | Small, fast, and the same on every system for `Random.seeded`. It is not for secrets, and the comments say so. |
+| `time.now()` gives a `DateTime` with `year`, `month`, `day`, `hour`, `minute` and `second`. It shows as `2026-12-25 18:30:05 UTC`. | Programs need the parts, and people want to read it. |
+| `io.read_line` uses the `stdin` of C. | It reads in blocks, and a C program that calls Gijk code loses no input. |
+| A line that is not UTF-8 is an error, and the next call reads the next line. A line that does not fit in memory is `InputError.Failed`. | A program can skip a bad line. No input stops it. |
+| `gijk run file.gijk` gives every word after the file to the program, so `-lz` must stand before it. | `python file.py words` works like this too. |
+| While a program runs, a Windows console shows UTF-8. At the end it gets its old setting back. | Names in every language work, and other programs notice nothing. |
+
 ## Later
 
 - For editors: names that complete while you type, and all uses of a name.
@@ -310,8 +329,7 @@ can be given away.
   - Step 4.7, before v0.1: at least 10,000 random programs with these parts and with errors, run with the memory sanitizer.
   - Step 8.3, before v1.0: the Lean proof for the same parts, errors included.
 - New in the plan, all as library functions of SPEC 3.5: input, numbers, time and random (step 4.4), files, lists, text and
-  sets (4.5), `gijk test` (4.6), scripts and project tools (5.6), and debugging in VS Code (5.7). Step 4.4 also makes Windows
-  use UTF-8 for the console, the arguments and file paths. The replacement of a C parser is now step 4.8.
+  sets (4.5), `gijk test` (4.6), scripts and project tools (5.6), and debugging in VS Code (5.7). The replacement of a C parser is now step 4.8.
 - Look again at attributes on functions inside a struct if real code, such as the standard library, shows that the extra
   function is awkward.
 - Colours in terminal output.
