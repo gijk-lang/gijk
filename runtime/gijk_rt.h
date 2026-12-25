@@ -15,9 +15,6 @@
 #if __STDC_HOSTED__
 #ifdef _WIN32
 #define _CRT_RAND_S
-#ifndef _CRT_SECURE_NO_WARNINGS
-#define _CRT_SECURE_NO_WARNINGS // fopen is standard C
-#endif
 #endif
 #include <errno.h>
 #include <math.h>
@@ -1046,7 +1043,12 @@ GIJK_FN int64_t gijk_read_file(GijkStr path, GijkString *out, const char *file, 
     gijk_string_push(&name, path, file, line);
     name.data[path.len] = '\0';
     errno = 0;
+#ifdef _WIN32
+    FILE *f = nullptr;
+    fopen_s(&f, name.data, "rb"); // fopen gives a warning there
+#else
     FILE *f = fopen(name.data, "rb");
+#endif
     const int why = errno;
     gijk_string_drop(&name);
     if (f == nullptr) return why == ENOENT || why == ENOTDIR ? 1 : why == EACCES || why == EPERM ? 2 : 4;
