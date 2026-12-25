@@ -52,6 +52,7 @@ const std::string kHelpers = "enum Oops:\n    Bad\n"
                              "fn both(a: inout List<String>, b: inout List<String>):\n    a.append(b.pop() ?? \"\")\n"
                              "fn first(xs: view List<String>) -> str:\n    return xs[0]\n"
                              "fn slot(xs: inout List<String>) -> inout String:\n    return inout xs[0]\n"
+                             "fn half(ns: inout [i64]):\n    ns[0] = 1\n"
                              "fn grow(s: inout String, t: str):\n    s.push(t)\n"
                              "fn make(r: inout Region) -> List<String> from r:\n    return List<String>.new() using r\n"
                              "fn risky(s: String) -> String ! Oops from s:\n    if s.len > 9:\n        return Oops.Bad\n    return s\n";
@@ -298,6 +299,21 @@ void messages() {
     }
 }
 
+// The memory rules rely on it: nothing changes through a view, whatever the code looks like.
+void views_only_read() {
+    const std::string head = "fn wild(xs: view List<String>, ns: view [i64], m: view Map<String, String>, b: view Box, j: view Job):";
+    for (const char* lines : {"var v = xs\nv.append(\"a\")", "var v = view xs[0]\nv.push(\"a\")", "var v = view xs[0]\ngrow(inout v, \"a\")", "var v = xs\nv[0] = \"a\"",
+                              "var v = xs\nv[0].push(\"a\")", "var v = xs\nfor x in inout v:\n    x.push(\"a\")", "for x in xs:\n    x.push(\"a\")",
+                              "var v = xs\nlet p = inout v\np.append(\"a\")", "var v = xs[0..1]\nv[0].push(\"a\")", "var v = ns\nv[0] = 1", "var v = m\nv.insert(\"a\", \"b\")",
+                              "var v = m\nprint(v.get_mut(\"a\") == none)", "var v = b\nv.n += 1", "var v = b\nv.items.append(\"a\")", "var v = b\ngrow(inout v.name, \"a\")",
+                              "match j:\n    Named(name) -> name.push(\"a\")\n    Idle -> print(1)", "var o = xs.get(0)\nif o != none:\n    o.push(\"a\")",
+                              "var o = xs.get(0) ?? return\no.push(\"a\")", "var (v, n) = (xs, 1)\nv.append(\"a\")\nprint(n)", "var v = ns\nhalf(inout v[1..])", "half(inout ns[1..])", "var v = xs\nv.clear()", "var v = xs\nprint(v.pop() ?? \"\")"})
+        REJECTED("E0245", lines, head);
+    ACCEPTED("half(inout ns[1..])", "fn f(ns: inout List<i64>):");
+    ACCEPTED("half(inout ns[1..])", "fn f(ns: inout [i64]):");
+    ACCEPTED("var v = xs\nprint(v.len)\nv = view b.items\nprint(v.len)", head); // looking at something else is fine
+}
+
 // The last check stops a compiler that made a mistake. Every program above went through it without a complaint.
 void last_check() {
     using namespace hir;
@@ -316,6 +332,18 @@ void last_check() {
     }).empty());
     // A move where the variable is still needed.
     CHECK(!sane([](Function& f) { for (Expr& e : f.exprs) if (e.op == Op::AsStr) e.op = Op::Move; }).empty());
+    // A change behind a view.
+    CHECK_SAME(verified("fn f(xs: view List<String>):\n    var v = xs\n    print(v.len)\n", "main.gijk", [](Function& f) {
+        for (Expr& e : f.exprs) if (e.op == Op::View) e.op = Op::Inout;
+        Expr inner; inner.op = Op::Local;
+        Expr read; read.op = Op::Copy; read.a = static_cast<ExprIdx>(f.exprs.size()); read.type = f.locals[0].type;
+        f.exprs.push_back(inner);
+        Expr behind; behind.op = Op::Deref; behind.a = static_cast<ExprIdx>(f.exprs.size());
+        f.exprs.push_back(read);
+        Expr change; change.op = Op::Inout; change.a = static_cast<ExprIdx>(f.exprs.size());
+        f.exprs.push_back(behind);
+        f.exprs.push_back(change);
+    }).sane, "f: something changes behind a view");
     // Numbers that point nowhere.
     CHECK(!sane([](Function& f) { f.body = 9999; }).empty());
     CHECK(!sane([](Function& f) { f.exprs.back().a = 9999; }).empty());
@@ -339,6 +367,11 @@ void fixes() {
     same("return b", "fn f(a: String, b: String) -> String:", "fn f(a: String, b: String) -> String from b:\n    return b");
     same("var xs = List<String>.new()\n    region r:\n        let s = \"a{1}\" using r\n        xs.append(s)\n    print(xs.len)", "fn f():",
          "fn f():\n    var xs = List<String>.new()\n    region r:\n        let s = \"a{1}\"\n        xs.append(s)\n    print(xs.len)");
+    // The copy is a value of its own, so `view` goes away, unless the type or a later view needs it.
+    const std::string longer = "\n    xs.append(\"a\")\n    print(v)", f = "fn f(xs: inout List<String>):";
+    same("let v = view xs[0]" + longer, f, f + "\n    let v = xs[0].copy()" + longer);
+    same("let v: view String = view xs[0]" + longer, f, f + "\n    let v: view String = view xs[0].copy()" + longer);
+    same("var v = view xs[0]" + longer + "\n    v = view xs[0]", f, f + "\n    var v = view xs[0].copy()" + longer + "\n    v = view xs[0]");
     // Several mistakes, and one that shows only after another is gone.
     same("let ys = xs\n    ys.append(\"a\")\n    print(xs.len)\n    print(ys.len)", "fn f(xs: List<String>):",
          "fn f(xs: List<String>):\n    var ys = xs.copy()\n    ys.append(\"a\")\n    print(xs.len)\n    print(ys.len)");
@@ -366,6 +399,7 @@ int main() {
     resets();
     needed_lean();
     messages();
+    views_only_read();
     last_check();
     fixes();
     return check::result();

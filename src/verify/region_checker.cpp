@@ -1126,7 +1126,13 @@ private:
         const bool written = !var.hidden && can_copy && !in_loop_head(l);
         Diagnostic& d = written ? report(msg("E0304", "copy"), why.at, {owner, name(l)}) : report(msg("E0304"), why.at, {owner, name(l)});
         d.note(0, v.set_at).note(1, at);
-        if (written) copy_of(d, v.set_at);
+        if (written) {
+            // `let v = view xs[0]` becomes `let v = xs[0].copy()`. With a type, or in a `var` that may get another view
+            // later, `view` has to stay.
+            const Span s = v.set_at;
+            if (plain_let(l) && text_of(s).starts_with("view ")) d.fix({s.file, s.start, s.start + 5}, "");
+            copy_of(d, s);
+        }
     }
     bool owned_copies(TypeId t) {
         if (t == type::Str) return true;
@@ -1139,6 +1145,11 @@ private:
         for (const Stmt& s : f_.stmts)
             if (s.kind == StmtKind::Init && s.local == l) return place_span(f_.exprs[s.a]);
         return at;
+    }
+    bool plain_let(LocalIdx l) const { // `let` without a type
+        const Ast& tree = program_.modules[decl_.module].ast;
+        const NodeIdx n = l < decl_.locals.size() ? decl_.locals[l].node : kNoNode;
+        return n != kNoNode && tree.kind(n) == NodeKind::Let && tree.child(n, 1) == kNoNode;
     }
     // Names that a loop, a match or `let (a, b)` gives its parts.
     bool in_loop_head(LocalIdx l) const {

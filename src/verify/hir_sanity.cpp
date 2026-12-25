@@ -3,6 +3,8 @@
 #include "core/diag.hpp"
 #include "verify/region_checker.hpp"
 
+#include <algorithm>
+
 namespace gijk::verify {
 namespace {
 
@@ -43,6 +45,25 @@ std::string bad_index(const Program& program, const Function& f) {
     return "";
 }
 
+// Nothing changes behind a view. The memory rules rely on it, but the checker of types is the one that makes sure.
+bool changes_a_view(const Program& program, const Function& f) {
+    const auto behind_view = [&](ExprIdx place) {
+        for (ExprIdx e = place; e != kNone;) {
+            const Expr& x = f.exprs[e];
+            switch (x.op) {
+            case Op::Deref: case Op::Index: case Op::MapKey: case Op::MapValue:
+                if (program.types.kind(f.exprs[x.a].type) == TypeKind::View) return true;
+                [[fallthrough]];
+            case Op::Field: case Op::Part: case Op::CasePart: case Op::SomeValue: case Op::OkValue: case Op::ErrValue: e = x.a; break;
+            default: return false;
+            }
+        }
+        return false;
+    };
+    return std::any_of(f.exprs.begin(), f.exprs.end(), [&](const Expr& e) { return e.op == Op::Inout && behind_view(e.a); }) ||
+           std::any_of(f.stmts.begin(), f.stmts.end(), [&](const Stmt& s) { return s.kind == StmtKind::Assign && behind_view(s.a); });
+}
+
 // The two are the same function, and `again` comes from checking it once more.
 std::string difference(const Function& f, const Function& again) {
     if (again.stmts.size() != f.stmts.size()) return "a value would outlive its region";
@@ -65,6 +86,9 @@ std::string hir_sanity(Program& program, const SourceManager& sources, const Int
     };
     for (const Function& f : functions)
         if (const std::string what = bad_index(program, f); !what.empty()) return in(f, what);
+
+    for (const Function& f : functions)
+        if (changes_a_view(program, f)) return in(f, "something changes behind a view");
 
     DiagnosticEngine diag(sources); // what it finds is for the bug report, not for the user
     std::vector<Function> again = functions;
