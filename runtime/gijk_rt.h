@@ -1176,9 +1176,9 @@ GIJK_FN int gijk_parse_whole(GijkStr s, uint64_t most, uint64_t least, uint64_t 
 
 #if __STDC_HOSTED__
 // The same for floats. strtod does the rounding. It gets the number without a ".", because its "." is another character
-// in some languages, and with at most 801 digits, because more never change the result.
+// in some languages, and with at most 768 digits, because the C library of Windows forgets the others.
 GIJK_FN int gijk_parse_float(GijkStr s, bool single, double *out) {
-    enum { MOST = 800 };
+    enum { MOST = 768 };
     char text[MOST + 40];
     size_t count = 0, i = 0;
     if (s.len > 0 && (s.data[0] == '-' || s.data[0] == '+')) {
@@ -1222,10 +1222,9 @@ GIJK_FN int gijk_parse_float(GijkStr s, bool single, double *out) {
         text[count++] = '0';
         power = shift = 0;
     }
-    if (more) { // for rounding, it only matters that something comes after
-        text[count++] = '1';
-        --shift;
-    }
+    // Rounding only asks on which side of the middle between two floats a number is. No middle has more than 768 digits,
+    // and as the last one it has a 0 or a 5 there. So when something comes after these, one more puts it on the right side.
+    if (more && (text[count - 1] == '0' || text[count - 1] == '5')) ++text[count - 1];
     power += shift;
     if (power > 100000) power = 100000;
     if (power < -100000) power = -100000;
