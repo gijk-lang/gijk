@@ -1,0 +1,5 @@
+fn f(a: bool, b: bool):
+    let c = not (a == b)
+    let d = (not a) == b
+    let e = a == not b
+    let g = not a and b == a

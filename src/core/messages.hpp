@@ -418,6 +418,23 @@ inline constexpr std::array kMessages{
         {},
         "write `{` after the last word of the line above, or use `:` there and indent the block",
     },
+    // $0 a word such as return
+    CodeInfo{
+        "E0127",
+        Stage::FirstDay,
+        "`$0` cannot stand behind `->`",
+        "only a value can stand here",
+        {},
+        "write `:` instead of `->`, and put `$0` on the next line, indented",
+    },
+    CodeInfo{
+        "E0128",
+        Stage::FirstDay,
+        "`not` before a comparison needs `( )`",
+        "it is not clear what `not` belongs to here",
+        {},
+        "write it like this: `$F`",
+    },
 
     // ---- Memory rules ----
     // $0 value, $1 container, $2 region of the container, $3 region of the value, $4 fixed expression
@@ -428,6 +445,57 @@ inline constexpr std::array kMessages{
         "this value would be freed while `$1` still holds it",
         {"`$1` lives in region `$2`", "`$0` lives in region `$3`, which ends first", ""},
         "build it in the longer region: `$4`",
+    },
+
+    // ---- The gijk command ----
+    CodeInfo{
+        "E0901",
+        Stage::FirstDay,
+        "gijk fmt could not write this file in a safe way",
+        "the new text would not mean the same, so the file was left as it is",
+        {},
+        "this is a mistake in gijk, not in your code; please report it with this file",
+    },
+    CodeInfo{
+        "E0902",
+        Stage::FirstDay,
+        "`$0` is not a gijk command",
+        "gijk does not know this word",
+        {},
+        "the only command so far is `gijk fmt`",
+    },
+    CodeInfo{
+        "E0903",
+        Stage::FirstDay,
+        "`gijk fmt` has no option `$0`",
+        "this option is not known",
+        {},
+        "the only option is `--check`, which shows the files that would change",
+    },
+    // $0 path, $1 what the system says
+    CodeInfo{
+        "E0904",
+        Stage::FirstDay,
+        "`$0` cannot be read",
+        "$1",
+        {},
+        "check the name, and that the file is in this folder",
+    },
+    CodeInfo{
+        "E0905",
+        Stage::FirstDay,
+        "`$0` cannot be written",
+        "$1",
+        {},
+        "check that you may change the file and that the disk has free space",
+    },
+    CodeInfo{
+        "E0906",
+        Stage::FirstDay,
+        "`$0` is too large",
+        "a Gijk file can have up to 4 GB",
+        {},
+        "split it into smaller files",
     },
 };
 
