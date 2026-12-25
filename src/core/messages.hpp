@@ -1228,6 +1228,50 @@ inline constexpr std::array kMessages{
         "build it in the longer region: `$4`",
     },
 
+    // ---- Values that move ----
+    // $0 the name, $1 its type
+    CodeInfo{
+        "E0310",
+        Stage::FirstWeeks,
+        "`$0` was given away, so it cannot be used any more",
+        "it has no value here",
+        {"it moved here"},
+        "give away a copy instead: `$F`",
+    },
+    CodeInfo{
+        "E0311",
+        Stage::FirstDay,
+        "`$0` may not have a value yet",
+        "it is used here",
+        {"it is declared here without a value"},
+        "give it a value on every way that leads here",
+    },
+    // $0 the name, $1 its type
+    CodeInfo{
+        "E0312",
+        Stage::FirstWeeks,
+        "`$0` is given away in every round of the loop, but there is only one",
+        "it has no value in the second round",
+        {},
+        "give away a copy instead: `$F`",
+    },
+    CodeInfo{
+        "E0313",
+        Stage::FirstWeeks,
+        "`$0` may already have a value, and `let` gives it only one",
+        "this would be a second one",
+        {"it is declared here"},
+        "use `var` for a value that changes",
+    },
+    CodeInfo{
+        "E0314",
+        Stage::FirstWeeks,
+        "a part cannot be taken out of a value that stays",
+        "this would take away a `$0`",
+        {},
+        "take a copy, or only look at it with `view`: `$F`",
+    },
+
     // ---- The gijk command ----
     CodeInfo{
         "E0901",

@@ -3,6 +3,7 @@
 #include "core/interner.hpp"
 #include "core/source.hpp"
 #include "fmt/printer.hpp"
+#include "hir/hir.hpp"
 #include "sema/checker.hpp"
 
 #include <algorithm>
@@ -27,6 +28,7 @@ constexpr std::string_view kHelp =
     "  gijk check file.gijk                    look for mistakes in a program, without running it\n"
     "  gijk fmt [--check] [files or folders]   write files in the standard layout\n"
     "\n"
+    "gijk check --dump-hir also shows the program in small steps, with every move, copy, drop and check.\n"
     "gijk fmt takes every .gijk file in this folder and the folders in it when no name is given.\n"
     "With --check it changes nothing, and only shows the files that would change.\n";
 
@@ -182,9 +184,11 @@ private:
     }
 
     int check() {
+        bool dump = false;
         std::optional<Argument> path;
         for (std::size_t i = 1; i < args_.size(); ++i) {
-            if (args_[i].text.starts_with('-')) unknown_option(args_[i]);
+            if (args_[i].text == "--dump-hir") dump = true;
+            else if (args_[i].text.starts_with('-')) unknown_option(args_[i]);
             else if (path) diag_.report(msg("E0907"), args_[i].at, {"check"});
             else path = args_[i];
         }
@@ -192,7 +196,14 @@ private:
         if (diag_.has_errors()) return show(kWrongUse);
         const std::optional<FileId> file = load(*path);
         if (!file) return show(kFailed);
-        const Program program = analyze(sources_, *file, names_, diag_, read_file, false);
+        Program program = analyze(sources_, *file, names_, diag_, read_file, false);
+        if (diag_.has_errors()) return show(kFailed);
+        std::vector<hir::Function> functions = hir::lower(program, sources_, names_);
+        hir::check_moves(program, names_, functions, diag_);
+        if (dump)
+            for (const hir::Function& f : functions)
+                if (!program.modules[program.functions[f.decl].module].is_std)
+                    std::printf("%s\n", hir::dump(program, names_, f).c_str());
         return show(diag_.has_errors() ? kFailed : kDone);
     }
 
