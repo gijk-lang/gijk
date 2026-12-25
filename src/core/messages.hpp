@@ -1287,7 +1287,7 @@ inline constexpr std::array kMessages{
         "`$0` is not a gijk command",
         "gijk does not know this word",
         {},
-        "the commands are `gijk check` and `gijk fmt`",
+        "the commands are `gijk run`, `gijk build`, `gijk check` and `gijk fmt`",
     },
     CodeInfo{
         "E0903",
@@ -1330,6 +1330,33 @@ inline constexpr std::array kMessages{
         "write the name after `$0`",
         {},
         "write it like `gijk $0 main.gijk`",
+    },
+    // $0 the names that were tried
+    CodeInfo{
+        "E0908",
+        Stage::FirstDay,
+        "no C compiler that knows C23 was found",
+        "gijk needs one to make a program; it looked for $0",
+        {},
+        "install clang 18 or newer, on Ubuntu with `sudo apt install clang`",
+    },
+    // $0 the C compiler
+    CodeInfo{
+        "E0909",
+        Stage::FirstDay,
+        "`$0` could not make a program from the C code of gijk",
+        "its messages are above",
+        {},
+        "if they name a mistake in the C code, that is a mistake in gijk; please report it with this file",
+    },
+    // $0 the option
+    CodeInfo{
+        "E0910",
+        Stage::FirstDay,
+        "`$0` needs a name after it",
+        "the name is missing",
+        {},
+        "write it like `gijk build -o words words.gijk`",
     },
 };
 

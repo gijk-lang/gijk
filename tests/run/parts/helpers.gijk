@@ -1,0 +1,23 @@
+import parts.deep.names
+
+pub let LARGE = 30
+
+pub struct Counter:
+    pub total: i64
+    steps: i64
+
+    pub fn new() -> Counter:
+        return Counter.{ total: 0, steps: 0 }
+
+    pub fn add(self: inout Counter, n: i64):
+        self.total += n
+        self.steps += 1
+
+    pub fn steps_done(self: view Counter) -> i64:
+        return self.steps
+
+pub fn twice(n: i64) -> i64:
+    return n * 2
+
+pub fn greeting() -> String:
+    return "hello {names.name()}"

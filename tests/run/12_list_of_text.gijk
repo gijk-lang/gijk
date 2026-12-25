@@ -1,0 +1,17 @@
+pub fn main():
+    var names = List<String>.new()
+    names.append("Ada")
+    names.append("Bo")
+    for i in 0..3:
+        names.append("n{i}")
+    print("{names}")
+    names[1] = "Bob"
+    names[1].push("by")
+    names.swap(0, 1)
+    for name in names:
+        print("{name}: {name.len}")
+    let taken = names.pop() ?? "empty"
+    print("{taken} {names.len}")
+    let copy = names.copy()
+    names.clear()
+    print("{names} {copy}")

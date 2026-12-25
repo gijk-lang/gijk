@@ -4,6 +4,9 @@
 
 Gijk is a fast, memory-safe systems and programming language compiling ahead-of-time to native binaries (via C23 and LLVM) and standalone WebAssembly (`wasm32`). Write clean, readable code using either Python-style `:` indentation or C-style `{ }` braces—and drop down to `@baremetal` hardware control whenever you need it.
 
+**New here?** [Your first hour with Gijk](docs/first-hour.md) works today. The rest of this page shows where Gijk is going;
+[STATUS.md](STATUS.md) lists what already works.
+
 ---
 
 ## Quick Taste (`hello.gijk`)

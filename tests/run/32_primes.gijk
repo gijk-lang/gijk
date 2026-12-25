@@ -1,0 +1,18 @@
+fn primes(limit: usize) -> List<usize>:
+    var composite = List<bool>.with_capacity(limit)
+    for _ in 0..limit:
+        composite.append(false)
+    var out = List<usize>.new()
+    for i in 2..limit:
+        if composite[i]:
+            continue
+        out.append(i)
+        var j = i * i
+        while j < limit:
+            composite[j] = true
+            j += i
+    return out
+
+pub fn main():
+    let all = primes(10000)
+    print("{all.len} {all[0..10]} {all[all.len - 1]}")

@@ -54,8 +54,24 @@ target_link_libraries(gijk_hir PUBLIC gijk_sema)
 add_library(gijk_fmt STATIC src/fmt/printer.cpp)
 target_link_libraries(gijk_fmt PUBLIC gijk_frontend)
 
+# The compiler carries the runtime inside itself and writes it next to the C code that it makes.
+set(runtime_file ${CMAKE_SOURCE_DIR}/runtime/gijk_rt.h)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${runtime_file})
+file(READ ${runtime_file} runtime_bytes HEX)
+string(REPLACE "0d0a" "0a" runtime_bytes "${runtime_bytes}") # a checkout on Windows may end lines with \r\n
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," runtime_bytes "${runtime_bytes}")
+string(REPLACE "0x0a," "0x0a,\n" runtime_bytes "${runtime_bytes}") # some compilers have a limit for one line
+file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/generated/runtime_bytes.inc CONTENT "@runtime_bytes@\n" @ONLY)
+
+add_library(gijk_codegen STATIC src/codegen/c_types.cpp src/codegen/c23_emitter.cpp)
+target_link_libraries(gijk_codegen PUBLIC gijk_hir)
+
+add_library(gijk_driver STATIC src/driver/process.cpp src/driver/c_compiler.cpp)
+target_include_directories(gijk_driver PRIVATE ${CMAKE_BINARY_DIR}/generated)
+target_link_libraries(gijk_driver PUBLIC gijk_core)
+
 add_executable(gijk src/cli/main.cpp)
-target_link_libraries(gijk PRIVATE gijk_fmt gijk_hir)
+target_link_libraries(gijk PRIVATE gijk_fmt gijk_codegen gijk_driver)
 
 add_executable(bench_parse EXCLUDE_FROM_ALL bench/parse.cpp)
 target_link_libraries(bench_parse PRIVATE gijk_frontend)

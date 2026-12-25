@@ -1,0 +1,15 @@
+pub fn main():
+    let big: i64 = 200
+    print("{u8(big)} {i32(big)} {f64(big)} {usize(big)}")
+    let small: i8 = -5
+    print("{i64(small)} {i16(small)} {f32(small)}")
+    let u: u8 = 250
+    print("{u64(u) + 10} {i64(u) - 300}")
+    let f = 2.75
+    print("{i64(f)} {u8(f)} {i64(f * 100.0)}")
+    var hash: u32 = 5381
+    for x in [104, 105]:
+        hash = hash *% 33 +% u32(x)
+    print("{hash}")
+    let bits: u16 = 0b1111_0000
+    print("{bits >> 4} {bits << 12} {~bits} {bits & 0x3F}")

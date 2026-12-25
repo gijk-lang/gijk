@@ -28,6 +28,7 @@
 #include <fcntl.h>
 #include <io.h>
 #include <malloc.h>
+#include <sys/stat.h>
 #endif
 #endif
 
@@ -1046,6 +1047,9 @@ GIJK_FN int64_t gijk_read_file(GijkStr path, GijkString *out, const char *file, 
 #ifdef _WIN32
     FILE *f = nullptr;
     fopen_s(&f, name.data, "rb"); // fopen gives a warning there
+    // For a folder, Windows says "not allowed". Other systems open it, and reading fails.
+    struct _stat64 about;
+    if (f == nullptr && errno == EACCES && _stat64(name.data, &about) == 0 && (about.st_mode & _S_IFDIR) != 0) errno = EISDIR;
 #else
     FILE *f = fopen(name.data, "rb");
 #endif

@@ -1,0 +1,6 @@
+1 + 2 * 3 = 7
+(1 + 2) * 3 = 9
+100 / 7 - 2 * (3 - 10) = 28
+8 / (4 - 4) -> CalcError.DividedByZero
+2 +  -> CalcError.Unexpected(at: 4)
+3 x -> CalcError.Unexpected(at: 2)

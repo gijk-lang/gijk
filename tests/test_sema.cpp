@@ -134,6 +134,7 @@ const Rejected kRejected[] = {
     {"E0213", "fn f(a: view List<i64>) -> List<i64>:\n    return a\n", true},
     {"E0214", "enum E:\n    A\nfn g() -> i64 ! E:\n    return 1\nfn f() -> void ! E:\n    print(g())\n", true},
     {"E0215", "enum E:\n    A\nfn g() -> i64 ! E:\n    return 1\npub fn f():\n    print(try g())\n"},
+    {"E0216", "enum E:\n    A\nfn g() -> i64 ! Error:\n    return 1\nfn f() -> void ! E:\n    print(try g())\n"}, // never back
     {"E0216", "enum E:\n    A\nenum F:\n    B\nfn g() -> i64 ! E:\n    return 1\nfn f() -> void ! F:\n    print(try g())\n"},
     {"E0217", "| print(try 1)"},
     {"E0218", "| print(1 ?? 2)"},

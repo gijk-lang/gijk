@@ -1,0 +1,48 @@
+// Values end on every way out: return, break, continue, `try`, `??` and `catch`.
+struct T:
+    n: i64
+
+    fn drop(self: inout T):
+        print("-{self.n}")
+
+enum Stop:
+    Now
+
+fn may_stop(n: i64) -> i64 ! Stop:
+    if n > 2:
+        return Stop.Now
+    return n
+
+fn a(limit: i64) -> i64 ! Stop:
+    let outer = T.{ n: 1 }
+    for i in 0..limit:
+        let t = T.{ n: 10 + i }
+        let x = try may_stop(i)
+        if x == 1:
+            continue
+        print("body {x}")
+    return outer.n
+
+fn b(xs: view List<i64>) -> i64:
+    let t = T.{ n: 20 }
+    let first = xs.get(0) ?? return t.n
+    while true:
+        let u = T.{ n: 30 }
+        if first > 0:
+            let v = T.{ n: 31 }
+            if v.n > u.n:
+                break
+    return first
+
+fn c() -> i64:
+    let t = T.{ n: 40 }
+    let n = may_stop(9) catch:
+        let u = T.{ n: 41 }
+        return u.n + t.n
+    return n
+
+pub fn main():
+    print("{a(2) catch -1}")
+    print("{a(9) catch -1}")
+    print("{b([])} {b([5])}")
+    print("{c()}")

@@ -79,6 +79,32 @@ std::string joined(const Program& p, const Interner& names, TypeId t) {
 
 } // namespace
 
+bool Program::shows(TypeId t, unsigned depth) {
+    t = types.shallow(t);
+    switch (types.kind(t)) {
+    case TypeKind::Region: case TypeKind::Pieces: case TypeKind::Handle: case TypeKind::Range: case TypeKind::Param:
+    case TypeKind::Var: case TypeKind::Void: case TypeKind::Pool:
+        return false;
+    case TypeKind::Struct: case TypeKind::Enum: {
+        if (depth > 20) return true; // a type inside itself
+        const std::uint32_t d = types.data(t);
+        if (types.kind(t) == TypeKind::Struct) {
+            for (const Field& f : structs[d].fields)
+                if (!shows(field_type(t, f), depth + 1)) return false;
+            return true;
+        }
+        for (const EnumCase& c : enums[d].cases)
+            for (const Field& f : c.fields)
+                if (!shows(field_type(t, f), depth + 1)) return false;
+        return true;
+    }
+    default:
+        for (std::size_t i = 0; i < types.args(t).size(); ++i)
+            if (!shows(types.arg(t, i), depth + 1)) return false;
+        return true;
+    }
+}
+
 std::string type_name(const Program& p, const Interner& names, TypeId t) {
     t = p.types.shallow(t);
     const TypeKind kind = p.types.kind(t);

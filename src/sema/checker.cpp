@@ -576,6 +576,11 @@ private:
             coerce(value, have, {f.error, from});
             return;
         }
+        if (f.error != type::None && becomes_error(have, f.error) && is_error_type(have) && !same_declaration(have, inner(result))) {
+            info(n).index = 2; // returns an `Error` with the text of this one
+            later(Later::Show, value, have);
+            return;
+        }
         if (have == type::Never) return;
         if (result == type::Void) {
             if (have == type::Void || have == type::Error) return;
@@ -590,6 +595,20 @@ private:
         }
         coerce(value, have, {result, from});
     }
+
+    // `Error` of the standard library takes in every other error, as text. Never the other way round.
+    bool becomes_error(TypeId have, TypeId want) const {
+        have = types_.shallow(have);
+        return program_.is_general_error(types_.shallow(want)) && !program_.is_general_error(have) &&
+               (kind(have) == TypeKind::Struct || kind(have) == TypeKind::Enum);
+    }
+    // Some function names it after `!`.
+    bool is_error_type(TypeId t) const {
+        for (const FnDecl& f : program_.functions)
+            if (f.error != type::None && same_declaration(f.error, t)) return true;
+        return false;
+    }
+    TypeId inner(TypeId t) const { return kind(t) == TypeKind::Optional ? types_.shallow(types_.arg(t)) : t; }
 
     bool same_declaration(TypeId a, TypeId b) const {
         a = types_.shallow(a);
@@ -874,6 +893,9 @@ private:
             if (f.error == type::None) {
                 Diagnostic& d = diag_.report(msg("E0215"), at(n), {name(e), f.infers_result || f.result == type::Void ? "-> void ! " + name(e) : "! " + name(e)});
                 d.note(0, at(ast().child(sig, 0)));
+            } else if (becomes_error(e, f.error)) {
+                info(n).index = 1;
+                later(Later::Show, n, e);
             } else if (!types_.unify(e, f.error, at(n))) {
                 diag_.report(msg("E0216"), at(n), {name(e), name(f.error)}).note(0, at(written));
             }
@@ -2007,32 +2029,6 @@ private:
         }
     }
 
-    bool shows(TypeId t, unsigned depth = 0) {
-        t = types_.shallow(t);
-        switch (kind(t)) {
-        case TypeKind::Region: case TypeKind::Pieces: case TypeKind::Handle: case TypeKind::Range: case TypeKind::Param:
-        case TypeKind::Var: case TypeKind::Void: case TypeKind::Pool:
-            return false;
-        case TypeKind::Struct: case TypeKind::Enum: {
-            if (depth > 20) return true; // a type inside itself
-            const std::uint32_t d = types_.data(t);
-            if (kind(t) == TypeKind::Struct) {
-                for (const Field& f : program_.structs[d].fields)
-                    if (!shows(program_.field_type(t, f), depth + 1)) return false;
-                return true;
-            }
-            for (const EnumCase& c : program_.enums[d].cases)
-                for (const Field& f : c.fields)
-                    if (!shows(program_.field_type(t, f), depth + 1)) return false;
-            return true;
-        }
-        default:
-            for (std::size_t i = 0; i < types_.args(t).size(); ++i)
-                if (!shows(types_.arg(t, i), depth + 1)) return false;
-            return true;
-        }
-    }
-
     bool open_inside(TypeId t) {
         t = types_.resolve(t);
         return types_.has_vars(t);
@@ -2063,13 +2059,13 @@ private:
                 break;
             case Later::Show:
                 if (open_inside(t)) break; // reported below
-                if (!shows(t)) diag_.report(msg("E0238"), where, {name(t)});
+                if (!program_.shows(t)) diag_.report(msg("E0238"), where, {name(t)});
                 break;
             case Later::Copy:
                 if (!program_.copies(t)) diag_.report(msg("E0276"), where, {name(t)});
                 break;
             case Later::MapKey:
-                if (is_float(t) || (types_.kind(t) > TypeKind::Pieces && types_.kind(t) != TypeKind::Var)) {
+                if (!is_integer(t) && t != type::Bool && !is_text(t) && types_.kind(t) != TypeKind::Var) {
                     if (told.emplace(c.module, c.node).second) diag_.report(msg("E0260"), where, {name(t)});
                 }
                 break;

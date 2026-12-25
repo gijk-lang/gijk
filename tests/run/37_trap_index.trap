@@ -1,0 +1,2 @@
+stopped: the index is 2, but there are only 2 items
+  --> 37_trap_index.gijk:2

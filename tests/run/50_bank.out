@@ -1,0 +1,4 @@
+stopped: BankError.TooLittle(missing: 998754)
+Ada 87.50 [Entry.Out(cents: 1250, to: "Bo")]
+Bo 12.45 [Entry.In(cents: 1250), Entry.Out(cents: 5, to: "Cy")]
+Cy 0.06 [Entry.In(cents: 5)]
