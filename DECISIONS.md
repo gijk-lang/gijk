@@ -319,6 +319,25 @@ can be given away.
 | `gijk run file.gijk` gives every word after the file to the program, so `-lz` must stand before it. | `python file.py words` works like this too. |
 | While a program runs, a Windows console shows UTF-8. At the end it gets its old setting back. | Names in every language work, and other programs notice nothing. |
 
+## Step 4.5: Files, lists, text, sets
+
+| Decision | Reason |
+| --- | --- |
+| `FileError` gets `NotEmpty` and `DiskFull`. | A full folder and a full disk are things that a program can react to. |
+| `write_text` writes into the file itself. When the disk gets full, a part of the text can be there. | A second file that takes the place of the first one would lose its rights and links. The error says that it failed. |
+| `remove` deletes a link, and not what it leads to. | Nobody loses files that are somewhere else. |
+| `make_dir` is content when the folder is there, and fails with `Failed` when a file has its name. | Most programs only want the folder to be there. |
+| `list_dir` and `glob` give sorted names, in the order of their bytes. | Systems give any order, and a program should do the same everywhere. |
+| `glob` leaves out names that start with a `.`, does not follow links for `**`, and gives an empty list when nothing fits. A folder that it may not read is an error. | The first three are as in shells and Python. Leaving out files in silence would be worse than an error. |
+| `sort` uses about as much extra memory as the list, from the heap. | It keeps the order of equal items and is fast for every input. |
+| Texts are sorted by their bytes, so `Zoe` comes before `ali`. | It is the same on every system, and it is how `<` works. |
+| `upper` and `lower` use the tables of Unicode 15.1, with letters that become two (`ß`, `SS`) and the last sigma of a Greek word. `tools/unicode_tables.py` makes the tables. | They are the same on every system and in every language. |
+| A set is a `Map` without values, in the compiler and in the C code. | One table, one set of memory rules, and nothing new to prove. |
+| `[ ]` does not work on a set, and says so. | A set has no order. |
+
+The tests found an older mistake: a list of a simple enum, such as `[Color.Red]`, did not compile. It works now, and
+`tests/run/55_lists_and_text.gijk` has one.
+
 ## Later
 
 - For editors: names that complete while you type, and all uses of a name.

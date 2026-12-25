@@ -72,6 +72,20 @@ std::string codes(const std::string& lines, const std::string& head = "fn f(c: b
 #define ACCEPTED(...) CHECK_SAME(codes(__VA_ARGS__), "")
 #define REJECTED(code, ...) CHECK_SAME(codes(__VA_ARGS__), code)
 
+// Sorting and sets move, change and end values like every other method.
+void lists_and_sets() {
+    const std::string head = "fn f(s: inout Set<String>, xs: inout List<String>):";
+    REJECTED("E0310", "let a = \"x\".copy()\nlet b = s.insert(a)\nprint(a)", head);
+    REJECTED("E0304", "for x in s:\n    let b = s.insert(x.copy())", head);
+    REJECTED("E0304 E0303", "for x in s:\n    let b = s.remove(x)", head); // and `x` is a part of `s`
+    REJECTED("E0302", "region r:\n    let a = \"x{1}\" using r\n    let b = s.insert(a)", head);
+    REJECTED("E0304", "let x = view xs[0]\nxs.sort()\nprint(x)", head);
+    REJECTED("E0304", "let x = view xs[0]\nxs.reverse()\nprint(x)", head);
+    ACCEPTED("for x in s:\n    print(x)\nlet b = s.insert(\"a\".copy())\nprint(s.union(s).len)", head);
+    ACCEPTED("xs.sort()\nlet x = view xs[0]\nprint(xs.contains(x))\nprint(xs.join(x))", head);
+    ACCEPTED("region r:\n    var t = Set<String>.new() using r\n    let b = t.insert(\"x{1}\" using r)", head);
+}
+
 void rule_1_views_are_not_stored() {
     CHECK_SAME(verified("struct S:\n    v: view String\n").codes, "E0301");
     CHECK_SAME(verified("struct S:\n    v: ?str\n").codes, "E0301");
@@ -395,6 +409,7 @@ void fixes() {
 } // namespace
 
 int main() {
+    lists_and_sets();
     rule_1_views_are_not_stored();
     rule_2_values_stay_in_their_region();
     from_on_signatures();
