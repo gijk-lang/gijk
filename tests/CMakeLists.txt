@@ -45,6 +45,8 @@ if(Python3_FOUND)
                                         $<TARGET_FILE:syntax_check> 1000)
   add_test(NAME cli COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_cli.py $<TARGET_FILE:gijk>)
   add_test(NAME rejected COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_rejected.py $<TARGET_FILE:gijk>)
+  add_test(NAME beginner COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_beginner.py $<TARGET_FILE:gijk>)
+  add_test(NAME case_study COMMAND gijk check ${CMAKE_SOURCE_DIR}/examples/darkhttpd/request.gijk)
   # Programs and the runtime, with every C compiler that is here. On a Mac, gcc is another name for clang.
   set(c_compilers clang gcc)
   if(APPLE OR WIN32)

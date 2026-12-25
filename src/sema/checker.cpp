@@ -1279,7 +1279,8 @@ private:
         case TypeKind::Error: return type::Error;
         default:
             if (!is_range) expr(i);
-            diag_.report(msg("E0297"), at(b), {name(t)});
+            if (types_.kind(owner) == TypeKind::Pieces) diag_.report(msg("E0297", "pieces"), at(b));
+            else diag_.report(msg("E0297"), at(b), {name(t)});
             return type::Error;
         }
     }
@@ -1408,6 +1409,7 @@ private:
             if (find_local(word) == kNoIndex) {
                 if (const TypeId t = plain_function(n, names_.text(word), args, hint); t != type::None) return t;
                 if (resolver_.named_type(place(), std::span(&c, 1), type_args, true) == type::None) use_name(c); // reports it
+                else if (names_.text(word) == "str" || names_.text(word) == "String") diag_.report(msg("E0290", "text"), at(callee), {source(callee)});
                 else diag_.report(msg("E0290"), at(callee), {source(callee)});
             } else {
                 expr(c);

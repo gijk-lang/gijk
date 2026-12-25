@@ -1,0 +1,43 @@
+// One way to do the task of beginner-test/TASK.md, with nothing that docs/first-hour.md does not explain.
+import std.fs
+import std.io
+
+pub fn main() -> void ! Error:
+    let text = try fs.read_text("expenses.txt")
+    var lines = 0
+    for line in text.lines():
+        lines += 1
+    print("{lines} lines")
+
+    var sums = Map<String, f64>.new()
+    var number = 0
+    var good = 0
+    var total = 0.0
+    for line in text.lines():
+        number += 1
+        var words = List<String>.new()
+        for word in line.split():
+            words.append(word.copy())
+        if words.len != 2:
+            print("line {number} is wrong")
+            continue
+        let price = words[1].parse<f64>() catch |e|:
+            print("line {number} is wrong")
+            continue
+        good += 1
+        total += price
+        sums.add(words[0], price)
+    print("{good} expenses, {total.fixed(2)} in total")
+
+    var kinds = List<String>.new()
+    for (kind, sum) in sums:
+        kinds.append(kind.copy())
+    kinds.sort()
+    for kind in kinds:
+        print("{kind}: {(sums.get(kind) ?? 0.0).fixed(2)}")
+
+    let wanted = try io.ask("Which one? ")
+    if kinds.contains(wanted):
+        print("{wanted}: {(sums.get(wanted) ?? 0.0).fixed(2)}")
+    else:
+        print("nothing for {wanted}")
