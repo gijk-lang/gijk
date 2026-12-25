@@ -254,6 +254,18 @@ void depth() {
     CHECK_SAME(parsed("let a = f<" + repeat("List<", 5'000) + "T" + repeat(">", 5'000) + ">(1)\n").errors, "E0114");
 }
 
+// Around the limit the outer nodes are the ones that are too high. The root must stay a File there too.
+void depth_at_the_limit() {
+    for (int n = kMaxDepth - 20; n <= static_cast<int>(kMaxDepth) + 5; ++n) {
+        for (const std::string& code : {"let a = " + repeat("[", n) + repeat("]", n) + "\n",
+                                        "fn f():\n    " + repeat("[", n) + repeat("]", n) + "\n", "fn f():\n    " + repeat("- ", n) + "a\n",
+                                        "fn f():\n    x + ? " + repeat("[", n) + "\n"}) {
+            const char* problem = parser_problem(code);
+            CHECK_SAME(problem == nullptr ? "" : problem + (" with " + std::to_string(n) + " levels in: " + code.substr(0, 20)), "");
+        }
+    }
+}
+
 void random_input() {
     static constexpr std::string_view parts[] = {
         "a", "B", " ", "\n", "\n    ", "\n        ", "(", ")", "[", "]", " {", "}", ".{", ":", ":\n    ", "\"{", "}\"", "\"t\"",
@@ -288,6 +300,7 @@ int main() {
     messages();
     both_styles_give_the_same_tree();
     depth();
+    depth_at_the_limit();
     random_input();
     return check::result();
 }
