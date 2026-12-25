@@ -48,7 +48,7 @@ What works now. Updated after every step of the Gijk Master Plan v9.1.
   `for` over it, can read memory that is gone. `gijk run --sanitize` finds many of these cases while the program runs.
 - A full stack stops the program with a message, but Windows does not get the place, and gcc not always. When the system
   gives a program a stack without a limit, there is no message.
-- Programs cannot read arguments or the keyboard yet.
+- Programs cannot read arguments or the keyboard, or turn text into numbers, yet. That is step 4.4.
 - On Windows, `fs.read_text` finds only files whose path has plain English letters.
 - `gijk fmt` does not split long lines.
 - These parts of the language give E0205, "does not work in this version yet": closures, `parallel`, `comptime`, `contract`,

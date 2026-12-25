@@ -41,6 +41,7 @@ public:
     // Finds a name of another file through `import`. Reports it when the name is missing or private.
     const Declared* find_in_module(std::uint32_t module, SymId name, std::uint32_t from, Span at);
     const Declared* find(std::uint32_t module, SymId name) const;
+    static bool is_later_type(std::string_view word);
     void unknown_name(std::uint32_t module, SymId name, Span at, std::span<const SymId> locals, bool a_type);
 
     const ConstDecl& constant(std::uint32_t index);
