@@ -57,6 +57,9 @@ private:
     bool other_choices_ = false;
 };
 
+// Adds `text` with quotes, as JSON wants it.
+void json_string(std::string& out, std::string_view text);
+
 class DiagnosticEngine {
 public:
     // `sources` must outlive the engine.
@@ -73,6 +76,8 @@ public:
     // Source lines wider than `max_columns` are shown as a window around the marked part.
     std::string render_terminal(std::uint32_t max_columns = 100) const;
     std::string render_json() const;
+    // One of the texts in `d.info()`, with its values filled in.
+    std::string in_words(std::string_view text, const Diagnostic& d) const;
 
 private:
     const SourceManager* sources_;

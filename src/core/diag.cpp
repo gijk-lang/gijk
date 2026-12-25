@@ -371,30 +371,6 @@ void render(std::string& out, const SourceManager& sources, const Diagnostic& d,
 
 // ---- JSON -------------------------------------------------------------------------------------
 
-void json_string(std::string& out, std::string_view text) {
-    constexpr char hex[] = "0123456789abcdef";
-    out += '"';
-    for (std::size_t at = 0; at < text.size();) {
-        const utf8::Decoded c = utf8::decode(text, at);
-        if (!c.valid) {
-            out += "\\ufffd";
-        } else if (c.value == '"' || c.value == '\\') {
-            out += '\\';
-            out += static_cast<char>(c.value);
-        } else if (c.value == '\n') {
-            out += "\\n";
-        } else if (c.value < 0x20 || c.value == 0x7F) {
-            out += "\\u00";
-            out += hex[c.value >> 4];
-            out += hex[c.value & 15];
-        } else {
-            out += text.substr(at, c.length);
-        }
-        at += c.length;
-    }
-    out += '"';
-}
-
 void json_field(std::string& out, std::string_view name, std::string_view value) {
     json_string(out, name);
     out += ':';
@@ -458,6 +434,30 @@ void json_diagnostic(std::string& out, const SourceManager& sources, const Diagn
 
 // ---- Public interface -------------------------------------------------------------------------
 
+void json_string(std::string& out, std::string_view text) {
+    constexpr char hex[] = "0123456789abcdef";
+    out += '"';
+    for (std::size_t at = 0; at < text.size();) {
+        const utf8::Decoded c = utf8::decode(text, at);
+        if (!c.valid) {
+            out += "\\ufffd";
+        } else if (c.value == '"' || c.value == '\\') {
+            out += '\\';
+            out += static_cast<char>(c.value);
+        } else if (c.value == '\n') {
+            out += "\\n";
+        } else if (c.value < 0x20 || c.value == 0x7F) {
+            out += "\\u00";
+            out += hex[c.value >> 4];
+            out += hex[c.value & 15];
+        } else {
+            out += text.substr(at, c.length);
+        }
+        at += c.length;
+    }
+    out += '"';
+}
+
 std::optional<std::string> apply_fixes(std::string_view text, std::span<const FixIt> fixes) {
     std::vector<const FixIt*> order;
     for (const FixIt& f : fixes) order.push_back(&f);
@@ -502,6 +502,8 @@ std::string DiagnosticEngine::render_terminal(std::uint32_t max_columns) const {
     }
     return out;
 }
+
+std::string DiagnosticEngine::in_words(std::string_view text, const Diagnostic& d) const { return fill(text, *sources_, d); }
 
 std::string DiagnosticEngine::render_json() const {
     std::string out = "{\"diagnostics\":[";
