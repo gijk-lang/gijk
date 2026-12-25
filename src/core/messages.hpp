@@ -21,6 +21,7 @@ struct CodeInfo {
     std::string_view label; // next to the main span
     std::array<std::string_view, 3> notes;
     std::string_view help;
+    std::string_view variant = {}; // one rule can be broken in several ways; each has its own text
 
     constexpr bool is_error() const { return code.starts_with('E'); }
 };
@@ -1218,14 +1219,261 @@ inline constexpr std::array kMessages{
     },
 
     // ---- Memory rules ----
-    // $0 value, $1 container, $2 region of the container, $3 region of the value, $4 fixed expression
+    // $0 a type that looks at something, $1 where it is
+    CodeInfo{
+        "E0301",
+        Stage::FirstWeeks,
+        "`$0` only looks at a value, so it cannot be stored in $1",
+        "the value may be gone while this still looks at it",
+        {},
+        "store the value itself: `$F`",
+        "field",
+    },
+    // $2 the type that owns
+    CodeInfo{
+        "E0301",
+        Stage::FirstWeeks,
+        "`$0` only looks at a value, so it cannot be stored in $1",
+        "the value may be gone while this still looks at it",
+        {},
+        "store values that own their memory, such as `$2`",
+    },
+    // $0 the value, $1 what may hold it, $2 the region of $1, $3 the region of $0, $4 the fixed code
     CodeInfo{
         "E0302",
         Stage::WhenNeeded,
         "`$0` may be stored in `$1`, which lives longer",
         "this value would be freed while `$1` still holds it",
-        {"`$1` lives in region `$2`", "`$0` lives in region `$3`, which ends first", ""},
+        {"`$1` lives in region `$2`", "`$0` lives in region `$3`, which ends first", "`$1` is in no region, so it lives longer"},
         "build it in the longer region: `$4`",
+    },
+    CodeInfo{
+        "E0302",
+        Stage::WhenNeeded,
+        "`$0` may be stored in `$1`, which lives longer",
+        "this value would be freed while `$1` still holds it",
+        {"`$1` lives in region `$2`", "`$0` lives in region `$3`, which ends first", "`$1` is in no region, so it lives longer"},
+        "store a copy, which lives as long as it is needed: `$F`",
+        "copy",
+    },
+    // $0 the value, $1 what may hold it
+    CodeInfo{
+        "E0302",
+        Stage::FirstWeeks,
+        "`$0` may be freed while `$1` still holds it",
+        "only the caller knows how long this value lives",
+        {},
+        "store a copy: `$F`",
+        "caller",
+    },
+    // $2 and $3 say where they live
+    CodeInfo{
+        "E0302",
+        Stage::WhenNeeded,
+        "`$0` and `$1` may end at different times, and this call may move values between them",
+        "a value of the one that ends first could stay in the other",
+        {"`$0` $2", "`$1` $3"},
+        "keep both in the same region, or none of them in a region",
+        "two",
+    },
+    CodeInfo{
+        "E0302",
+        Stage::WhenNeeded,
+        "the memory of `$0` was freed when region `$1` ended",
+        "it is used here",
+        {"region `$1` starts here", "`$0` got this value here"},
+        "make the value outside of the region, or without `using $1`",
+        "ended",
+    },
+    CodeInfo{
+        "E0302",
+        Stage::WhenNeeded,
+        "`$0` lives in one region or in another, depending on the path",
+        "nobody can say here if its memory is still there",
+        {},
+        "make the value in the same region on every path, or use two names",
+        "differ",
+    },
+    CodeInfo{
+        "E0302",
+        Stage::WhenNeeded,
+        "this result would be freed before the caller gets it",
+        "it lives in region `$0`, which ends with this function",
+        {"region `$0` starts here"},
+        "return a copy: `$F`",
+        "result",
+    },
+    CodeInfo{
+        "E0302",
+        Stage::WhenNeeded,
+        "`$0` would go back to the caller with a value that is freed here",
+        "the function ends here",
+        {"`$0` got this value here"},
+        "give `$0` a value that is made without `using`",
+        "left",
+    },
+    CodeInfo{
+        "E0302",
+        Stage::FirstWeeks,
+        "`$0` may be freed while `$1` still holds it",
+        "only the caller knows how long this value lives",
+        {},
+        "make `$1` from it, or make both here: this type cannot be copied",
+        "caller unique",
+    },
+    // $0 a parameter
+    CodeInfo{
+        "E0302",
+        Stage::FirstWeeks,
+        "the caller cannot see that the result needs `$0`",
+        "this comes from `$0`, so it ends when `$0` ends",
+        {},
+        "say it in the first line of the function: `$F`",
+        "from",
+    },
+    // $0 a variable
+    CodeInfo{
+        "E0303",
+        Stage::FirstWeeks,
+        "`$0` may change while the same call looks at it",
+        "this looks at `$0`",
+        {"it may change here"},
+        "give the call a copy: `$F`",
+        "copy",
+    },
+    CodeInfo{
+        "E0303",
+        Stage::FirstWeeks,
+        "`$0` may change while the same call looks at it",
+        "this looks at `$0`",
+        {"it may change here"},
+        "do it in two steps, so that nothing looks at `$0` while it changes",
+    },
+    CodeInfo{
+        "E0303",
+        Stage::FirstWeeks,
+        "one call may change `$0` in two places at once",
+        "this is `$0` again, or a part of it",
+        {"it is already given to the call here"},
+        "make two calls, or use `swap` for two items of one list",
+        "twice",
+    },
+    // $0 what changes, $1 what looks at it
+    CodeInfo{
+        "E0304",
+        Stage::FirstWeeks,
+        "`$0` changes here, but `$1` still looks at the old value",
+        "this may free or move what `$1` looks at",
+        {"`$1` starts to look at it here", "`$1` is used here, after that"},
+        "let `$1` have its own copy: `$F`",
+        "copy",
+    },
+    CodeInfo{
+        "E0304",
+        Stage::FirstWeeks,
+        "`$0` changes here, but `$1` still looks at the old value",
+        "this may free or move what `$1` looks at",
+        {"`$1` starts to look at it here", "`$1` is used here, after that"},
+        "use `$1` before the change, or make it again after it",
+    },
+    CodeInfo{
+        "E0304",
+        Stage::FirstWeeks,
+        "`$0` changes while a loop goes through it",
+        "the next round could read memory that is gone",
+        {"the loop goes through it here"},
+        "go through a copy: `$F`",
+        "loop copy",
+    },
+    CodeInfo{
+        "E0304",
+        Stage::FirstWeeks,
+        "`$0` changes while a loop goes through it",
+        "the next round could read memory that is gone",
+        {"the loop goes through it here"},
+        "remember the changes in a new list, and make them after the loop",
+        "loop",
+    },
+    CodeInfo{
+        "E0304",
+        Stage::FirstWeeks,
+        "`$0` is given away here, but `$1` still looks at it",
+        "the new owner may free it at any time",
+        {"`$1` starts to look at it here", "`$1` is used here, after that"},
+        "give away a copy: `$F`",
+        "moved",
+    },
+    CodeInfo{
+        "E0304",
+        Stage::FirstWeeks,
+        "`$0` ends here, but `$1` still looks at it",
+        "its memory is freed here",
+        {"`$1` starts to look at it here", "`$1` is used here, after that"},
+        "declare `$0` before `$1`, so that it lives as long",
+        "ends",
+    },
+    CodeInfo{
+        "E0304",
+        Stage::FirstWeeks,
+        "`$0` looks at a value that is freed right after this line",
+        "no name keeps this value",
+        {"`$0` is used here, after that"},
+        "give the value a name with `let` first, and look at that",
+        "temporary",
+    },
+    CodeInfo{
+        "E0304",
+        Stage::FirstWeeks,
+        "the result looks at `$0`, which is freed when the function ends",
+        "the caller would look at memory that is gone",
+        {},
+        "return a value that owns its memory, for example with `.copy()`",
+        "result",
+    },
+    CodeInfo{
+        "E0304",
+        Stage::FirstWeeks,
+        "`$0` looks at one value or at another, depending on the path",
+        "nobody can say here what may not change",
+        {},
+        "use two names, or take a copy on every path",
+        "paths",
+    },
+    // $0 the region that is reset, $1 a value in region $2
+    CodeInfo{
+        "E0304",
+        Stage::WhenNeeded,
+        "`$0.reset()` frees the memory of `$1`, which is used later",
+        "this ends every value in region `$0` and in the regions inside it",
+        {"`$1` lives in region `$2`", "`$1` is used here, after its memory is gone"},
+        "use `$1` before the reset, or make it again after it",
+        "reset",
+    },
+    CodeInfo{
+        "E0304",
+        Stage::WhenNeeded,
+        "the caller may still use values in `$0`, so only the caller may reset it",
+        "this would free them",
+        {},
+        "reset it in the function that opens it, or open a new region here",
+        "lent",
+    },
+    // $0 a name
+    CodeInfo{
+        "E0306",
+        Stage::WhenNeeded,
+        "a region stays in the block that opens it",
+        "this would give it away",
+        {},
+        "lend it: write `inout Region` for the parameter and `inout $0` in the call",
+    },
+    CodeInfo{
+        "E0320",
+        Stage::FirstWeeks,
+        "`from` names the parameters that the result comes from",
+        "`$0` is not a parameter of this function",
+        {},
+        "write the name of a parameter after `from`",
     },
 
     // ---- Values that move ----
@@ -1361,9 +1609,9 @@ inline constexpr std::array kMessages{
 };
 
 // msg("E0302") is looked up while the compiler is built, so an unknown code does not compile.
-consteval const CodeInfo& msg(std::string_view code) {
+consteval const CodeInfo& msg(std::string_view code, std::string_view variant = {}) {
     for (const CodeInfo& info : kMessages)
-        if (info.code == code) return info;
+        if (info.code == code && info.variant == variant) return info;
     std::abort(); // not a constant expression: this code is missing from kMessages
 }
 

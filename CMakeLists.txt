@@ -51,6 +51,9 @@ target_link_libraries(gijk_sema PUBLIC gijk_frontend)
 add_library(gijk_hir STATIC src/hir/lower.cpp src/hir/moves.cpp src/hir/dump.cpp)
 target_link_libraries(gijk_hir PUBLIC gijk_sema)
 
+add_library(gijk_verify STATIC src/verify/region_checker.cpp src/verify/stored_views.cpp)
+target_link_libraries(gijk_verify PUBLIC gijk_hir)
+
 add_library(gijk_fmt STATIC src/fmt/printer.cpp)
 target_link_libraries(gijk_fmt PUBLIC gijk_frontend)
 
@@ -64,7 +67,7 @@ string(REPLACE "0x0a," "0x0a,\n" runtime_bytes "${runtime_bytes}") # some compil
 file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/generated/runtime_bytes.inc CONTENT "@runtime_bytes@\n" @ONLY)
 
 add_library(gijk_codegen STATIC src/codegen/c_types.cpp src/codegen/c23_emitter.cpp)
-target_link_libraries(gijk_codegen PUBLIC gijk_hir)
+target_link_libraries(gijk_codegen PUBLIC gijk_verify)
 
 add_library(gijk_driver STATIC src/driver/process.cpp src/driver/c_compiler.cpp)
 target_include_directories(gijk_driver PRIVATE ${CMAKE_BINARY_DIR}/generated)

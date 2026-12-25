@@ -183,6 +183,30 @@ Choices where the plan says nothing:
 | The message names the first line of a function in the circle, not the line of the call. | The call is not known without a cost in every call. |
 | Any other bad memory access still ends as before. | It would be a mistake in Gijk, and must not be hidden behind this message. |
 
+## Steps 3.1 and 3.2: Regions, views and exclusive access
+
+Both steps are one checker, `src/verify/region_checker.cpp`, because `check` in the model handles them together.
+
+**The model and its proof changed in one place: loops.** The model rejected a loop that gives a variable a new value and then
+gives it away, such as `for ...: buf = [i]; eat(buf)`. Now a loop keeps what every round leaves as it was (`loopSt` in
+`proofs/Model.lean`). Lean accepts the whole proof with this rule. No other rule changed, and nothing is relaxed without a proof.
+
+| Decision | Reason |
+| :--- | :--- |
+| A message code can have variants, such as `msg("E0304", "reset")`. | The plan has one code for each rule, but a rule can be broken in several ways that need different help. |
+| A value made from several others can have several regions. It is usable while all of them are there. | A struct can take parts from two parameters. A value that the model can describe always has exactly one. |
+| When a variable is in one region or another, depending on the path, it cannot be used after that. The same holds for a view of one variable or another. | The model says so. A view of a text in the program itself fits with every other view, so `var best = ""` works. |
+| A value ends just before its region ends or is reset, also when its variable lives longer. | Otherwise `drop` would read freed memory at the end of the block. |
+| A result that holds a parameter needs `from`: `fn person(name: String) -> Person from name`. | Plan rule 2(d). `gijk fix` can add it (step 3.4). |
+| Without `from`, a result that borrows from one of several parameters is an error only when it really does so. | `-> str` for a function that returns only fixed texts needs no `from`. |
+| A region is lent as `r: inout Region`. `r: Region` is E0306. | A region that moves would leave pointers to its old place. |
+| Two `inout Region` parameters may be the same region, and they do not count for rule 2(c). | As in the model. |
+| A plain value such as a number counts as "in no region", so `f(inout list_in_region, inout count)` is rejected. | Rule 2(c) without looking at types; the plan asks for that. See `tests/too_strict/`. |
+| `inout str`, and `T = str` for a general type `T`, are E0301. | They would store a view where the checker does not see it. |
+| A text in a tuple in a list is a `String`: `[("x", 1)]`. | Same rule as for a text in a list. |
+
+Closures do not exist yet, so "closure captures count" in rule 3 has no test. It must come together with closures.
+
 ## Later
 
 - New in the plan, all as library functions of SPEC 3.5: input, numbers, time and random (step 4.4), files, lists, text and

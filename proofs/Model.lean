@@ -365,6 +365,14 @@ def ownerFree (xs : List Nat) : Own → Bool
   | .var x => !xs.contains x
   | .par _ => true
 
+/-- What is usable before every round of a loop. `f` checks one round. When a round does not leave everything as it
+    was, the loop is checked again with only the part that stayed. Each new try has less, so `n` tries are enough. -/
+def loopSt (f : St → Option St) : Nat → St → Option St
+  | 0, _ => none
+  | n+1, S => match f S with
+    | some A => if sub S A then some S else loopSt f n (meet S A)
+    | none => none
+
 def check (R : Rules) (P : List Fn) (nreg : Nat) : Nat → St → Stmt → Option St
   | _, S, .skip => some S
   | d, S, .seq a b => match check R P nreg d S a with
@@ -373,9 +381,7 @@ def check (R : Rules) (P : List Fn) (nreg : Nat) : Nat → St → Stmt → Optio
   | d, S, .ite a b => match check R P nreg d S a, check R P nreg d S b with
     | some A, some B => some (meet A B)
     | _, _ => none
-  | d, S, .loop a => match check R P nreg d S a with
-    | some A => if sub S A then some S else none
-    | none => none
+  | d, S, .loop a => loopSt (fun T => check R P nreg d T a) (S.s.length + S.w.length + 1) S
   | d, S, .new x r => if usable nreg d r then some (setVar S x r) else none
   | d, S, .copy x y r => match look S.s y with
     | some _ => if usable nreg d r then some (setVar S x r) else none

@@ -62,12 +62,12 @@ std::string problem(const CodeInfo& m) {
 }
 
 void all_messages_follow_the_rules() {
-    std::set<std::string_view> codes;
+    std::set<std::pair<std::string_view, std::string_view>> codes;
     for (const CodeInfo& m : kMessages) {
         const std::string found = problem(m);
         if (!found.empty()) std::printf("%.*s: ", static_cast<int>(m.code.size()), m.code.data());
         CHECK_SAME(found, "");
-        CHECK(codes.insert(m.code).second); // no code twice
+        CHECK(codes.emplace(m.code, m.variant).second); // no code twice
     }
 }
 

@@ -22,6 +22,7 @@ public:
         : program_(program), names_(names), f_(f), diag_(diag) {}
 
     void run() {
+        for (LocalVar& l : f_.locals) l.flag = false; // this may be the second time
         now_.assign(f_.locals.size(), kUnset);
         for (std::size_t i = 0; i < f_.locals.size(); ++i)
             if (f_.locals[i].is_param) now_[i] = kLive;
@@ -146,8 +147,9 @@ private:
 
     void assign(Stmt& s) {
         value(s.b);
+        const std::uint32_t whole = whole_variable(s.a);
         const Expr& p = f_.exprs[s.a];
-        if (p.op != Op::Local) {
+        if (whole == kNoRoot) {
             const std::uint32_t root = root_of(s.a);
             if (root != kNoRoot && f_.locals[root].hidden) { // a part goes back to where it was
                 set(root);
@@ -157,20 +159,26 @@ private:
             if (final_ && s.drop == DropKind::Unknown) s.drop = needs_drop(p.type) ? DropKind::Always : DropKind::Never;
             return;
         }
-        const std::uint8_t v = now_[p.index];
-        LocalVar& l = f_.locals[p.index];
+        const std::uint8_t v = now_[whole];
+        LocalVar& l = f_.locals[whole];
         if (final_) {
             if (l.set_once && reached_ && v != kUnset && once(p.span)) diag_.report(msg("E0313"), p.span, {l.name}).note(0, l.at);
-            s.drop = !needs_drop(l.type) || (v & kLive) == 0 ? DropKind::Never : v == kLive ? DropKind::Always : DropKind::IfLive;
+            s.drop = !needs_drop(p.type) || (v & kLive) == 0 ? DropKind::Never : v == kLive ? DropKind::Always : DropKind::IfLive;
             if (s.drop == DropKind::IfLive) l.flag = true;
         }
-        set(p.index);
+        set(whole);
+    }
+    // The variable that a place is all of. For an `inout` parameter, the variable of the caller: its value can end
+    // early together with a region, and then there is nothing to drop before the next one.
+    std::uint32_t whole_variable(ExprIdx e) const {
+        const Expr& x = f_.exprs[e];
+        return x.op == Op::Local ? x.index : f_.caller_variable(e);
     }
 
     bool needs_drop(TypeId t) { return !program_.is_copy(t); }
     bool once(Span s) { return told_.emplace(s.start, s.end).second; }
 
-    static constexpr std::uint32_t kNoRoot = 0xFFFFFFFF;
+    static constexpr std::uint32_t kNoRoot = kNoIndex;
     // The variable that a place is a part of; none behind a view.
     std::uint32_t root_of(ExprIdx e) const {
         for (;;) {
@@ -188,7 +196,10 @@ private:
         const Expr x = f_.exprs[e];
         switch (x.op) {
         case Op::Local: use(x.index, x.span); return;
-        case Op::Deref: value(x.a); return;
+        case Op::Deref:
+            if (const std::uint32_t p = f_.caller_variable(e); p != kNoRoot) use(p, x.span);
+            value(x.a);
+            return;
         case Op::Index: case Op::MapKey: case Op::MapValue:
             place(x.a);
             value(x.b);

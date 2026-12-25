@@ -737,6 +737,9 @@ private:
                 if (known) {
                     const Want w{types_.arg(hint, i), {}};
                     items.push_back(expr(parts[i], &w));
+                } else if (is_open(hint)) { // it will be stored, so a text in it owns its memory
+                    const Want w{types_.new_var(VarKind::Any), {}};
+                    items.push_back(expr(parts[i], &w));
                 } else {
                     items.push_back(expr(parts[i]));
                 }
