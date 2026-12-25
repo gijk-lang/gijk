@@ -724,8 +724,9 @@ private:
         }
         const auto index = static_cast<std::uint32_t>(b);
         std::vector<Step> steps;
-        const NodeIdx c = ast().child(n, 0);
-        const bool on_type = b == Builtin::New || b == Builtin::WithCapacity || b == Builtin::ReadFile ||
+        NodeIdx c = ast().child(n, 0);
+        if (ast().kind(c) == NodeKind::Generic) c = ast().child(c, 0); // text.parse<i64>()
+        const bool on_type = b == Builtin::New || b == Builtin::WithCapacity || is_std_function(b) ||
                              b == Builtin::RawOf || b == Builtin::RawNull;
         if (!on_type) {
             const NodeIdx self = ast().child(c, 0);

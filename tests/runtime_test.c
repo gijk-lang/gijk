@@ -1,6 +1,7 @@
 // Tests of runtime/gijk_rt.h in plain C. Runs with sanitizers, with clang and gcc.
 #include "../runtime/gijk_rt.h"
 
+#include <locale.h>
 #include <setjmp.h>
 
 static int failures = 0;
@@ -365,6 +366,73 @@ static void files(const char *self) {
     CHECK(live_blocks == 0);
 }
 
+static GijkStr text_of(const char *s) { return (GijkStr){s, strlen(s)}; }
+static uint64_t dice = 7;
+static uint32_t roll(uint32_t sides) { // xorshift, so that every system tests the same
+    dice ^= dice << 13;
+    dice ^= dice >> 7;
+    dice ^= dice << 17;
+    return (uint32_t)(dice >> 32) % sides;
+}
+
+// Random floats and texts, compared with the C library.
+static void numbers_from_texts(void) {
+    for (int i = 0; i < 200000; ++i) {
+        char s[80];
+        size_t n = 0;
+        if (roll(3) == 0) s[n++] = '-';
+        for (uint32_t k = roll(22) + 1; k > 0; --k) s[n++] = (char)('0' + roll(10));
+        if (roll(2) == 0) {
+            s[n++] = '.';
+            for (uint32_t k = roll(22); k > 0; --k) s[n++] = (char)('0' + roll(10));
+        }
+        s[n] = '\0';
+        if (roll(2) == 0) snprintf(s + n, sizeof s - n, "e%d", (int)roll(700) - 350);
+        const double want = strtod(s, nullptr);
+        double got = 0;
+        const int why = gijk_parse_float(text_of(s), false, &got);
+        if (why != (isinf(want) ? 2 : 0) || memcmp(&got, &want, sizeof got) != 0) {
+            ++failures;
+            printf("%s became %a and not %a\n", s, got, want);
+        }
+        const float small = strtof(s, nullptr);
+        CHECK(gijk_parse_float(text_of(s), true, &got) == (isinf(small) ? 2 : 0) && (float)got == small);
+    }
+    // Any bytes at all.
+    for (int i = 0; i < 200000; ++i) {
+        static const char kLikely[] = "0019-+.eE ,x\xC3\xA9";
+        char s[12];
+        const size_t n = roll(sizeof s);
+        for (size_t k = 0; k < n; ++k) s[k] = roll(20) == 0 ? (char)roll(256) : kLikely[roll(sizeof kLikely - 1)];
+        double x = 0;
+        uint64_t whole = 0;
+        const int as_whole = gijk_parse_whole((GijkStr){s, n}, INT64_MAX, (uint64_t)INT64_MAX + 1, &whole);
+        const int as_float = gijk_parse_float((GijkStr){s, n}, false, &x);
+        CHECK(as_whole != 0 || (as_float == 0 && x == (double)(int64_t)whole));
+        GijkString out = gijk_string_new(nullptr);
+        gijk_push_any(&out, (GijkStr){s, n}, GIJK_HERE);
+        CHECK(gijk_is_utf8(gijk_as_str(&out)) && (gijk_is_utf8((GijkStr){s, n}) == gijk_str_equal(gijk_as_str(&out), (GijkStr){s, n})));
+        gijk_string_drop(&out);
+    }
+    CHECK(live_blocks == 0);
+}
+
+// A C program may ask for the numbers of a language where 1.5 is "1,5". Gijk writes and reads "1.5" anyway.
+static void other_languages(void) {
+    static const char *const kGerman[] = {"de_DE.UTF-8", "de_DE.utf8", "de_DE", "de-DE"};
+    for (size_t i = 0; i < 4; ++i)
+        if (setlocale(LC_ALL, kGerman[i]) != nullptr) break;
+    double x = 0;
+    CHECK(gijk_parse_float(GIJK_STR("1.5"), false, &x) == 0 && x == 1.5);
+    CHECK(gijk_parse_float(GIJK_STR("1,5"), false, &x) == 1);
+    GijkString out = gijk_fixed(1234567.125, 2, GIJK_HERE);
+    gijk_show_str(&out, GIJK_STR(" "), GIJK_HERE);
+    gijk_show_f64(&out, 0.1, GIJK_HERE);
+    CHECK(gijk_str_equal(gijk_as_str(&out), GIJK_STR("1234567.12 0.1")));
+    gijk_string_drop(&out);
+    setlocale(LC_ALL, "C");
+}
+
 int main(int argc, char **argv) {
     gijk_trap_hook = remember;
     gijk_heap = (GijkHeap){count_allocate, count_release};
@@ -377,6 +445,8 @@ int main(int argc, char **argv) {
     hashes();
     maps();
     pools();
+    numbers_from_texts();
+    other_languages();
     if (argc > 1) files(argv[1]);
     if (failures == 0) puts("all checks passed");
     return failures != 0;

@@ -1,0 +1,23 @@
+// Counts lines, bytes and mistakes, one line at a time.
+import std.io
+
+pub fn main() -> void ! Error:
+    var lines = 0
+    var bytes: usize = 0
+    var longest: usize = 0
+    var wrong = 0
+    while true:
+        let line = io.read_line() catch |e|:
+            match e:
+                NotText:
+                    wrong += 1
+                _:
+                    return e
+            continue
+        if line == none:
+            break
+        lines += 1
+        bytes += line.len
+        if line.len > longest:
+            longest = line.len
+    print("{lines} lines, {bytes} bytes, longest {longest}, wrong {wrong}")

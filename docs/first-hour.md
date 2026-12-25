@@ -165,6 +165,114 @@ $ gijk run script.gijk
 error: FileError.NotFound(path: "missing.txt")
 ```
 
+## Ask the user
+
+`io.ask` shows a question and gives the line that the user types. That is always text. `parse<i64>()` turns it into a whole
+number:
+
+```gijk
+// guess.gijk
+import std.io
+import std.random
+
+pub fn main() -> void ! Error:
+    let secret = random.between(1, 100)
+    print("I have a number from 1 to 100.")
+    while true:
+        let answer = try io.ask("Your guess: ")
+        let guess = answer.parse<i64>() catch |e|:
+            print("{e}. Try again.")
+            continue
+        if guess < secret:
+            print("It is larger.")
+        else if guess > secret:
+            print("It is smaller.")
+        else:
+            print("Yes, it is {secret}!")
+            break
+```
+
+<!-- The test types: fifty, 50, 30, 37. It puts 37 in place of random.between(1, 100). -->
+
+```text
+$ gijk run guess.gijk
+I have a number from 1 to 100.
+Your guess: fifty
+"fifty" is not a number. Try again.
+Your guess: 50
+It is smaller.
+Your guess: 30
+It is larger.
+Your guess: 37
+Yes, it is 37!
+```
+
+People mistype things, so `parse` can fail, and Gijk does not let you forget it. Here `catch` shows the message and
+`continue` asks again.
+
+## A small calculator
+
+`f64` is a number that may have a point. A function with `! Error` can fail in every way, also with a message of your own:
+
+```gijk
+// calculator.gijk
+import std.io
+
+fn calculate(left: str, sign: str, right: str) -> f64 ! Error:
+    let a = try left.parse<f64>()
+    let b = try right.parse<f64>()
+    match sign:
+        "+":
+            return a + b
+        "-":
+            return a - b
+        "*":
+            return a * b
+        "/":
+            return a / b
+        _:
+            return Error.{ message: "I only know + - * and /" }
+
+pub fn main() -> void ! Error:
+    print("Write something like 3 * 4. An empty line is the end.")
+    while true:
+        let line = try io.ask("> ")
+        var words = List<String>.new()
+        for word in line.split():
+            words.append(word.copy())
+        if words.len == 0:
+            break
+        if words.len != 3:
+            print("I need a number, a sign and a number, with spaces between them.")
+            continue
+        let result = calculate(words[0], words[1], words[2]) catch |e|:
+            print("{e}")
+            continue
+        print("{result} or about {result.fixed(2)}")
+```
+
+<!-- The test types: 3 * 4, 2 / 3, 2+3, 2 ^ 3, two * 3, and an empty line. -->
+
+```text
+$ gijk run calculator.gijk
+Write something like 3 * 4. An empty line is the end.
+> 3 * 4
+12.0 or about 12.00
+> 2 / 3
+0.6666666666666666 or about 0.67
+> 2+3
+I need a number, a sign and a number, with spaces between them.
+> 2 ^ 3
+I only know + - * and /
+> two * 3
+"two" is not a number
+> 
+```
+
+`io.read_line()` reads the next line without a question, and gives `none` at the end. It also reads what another program
+sends, as in `gijk run count.gijk < book.txt`. `process.args()` from `std.process` gives the words after the file name, as in
+`gijk run hello.gijk Ada`.
+
 ## Mistakes
 
 Gijk looks at the whole program first. Every message shows the place and says what to do:
@@ -212,4 +320,4 @@ A number that gets too large for its type and a division by zero stop the progra
 - `gijk build words.gijk` makes a program `words` that runs without Gijk.
 - `gijk fmt` puts your files in the standard layout.
 - `gijk check words.gijk` looks for mistakes without running anything.
-- `tests/run/` has 51 small programs to read and change.
+- `tests/run/` has 54 small programs to read and change.

@@ -1,0 +1,44 @@
+import std.random
+import std.time
+
+pub fn main():
+    // The same number gives the same row, on every system.
+    var row = Random.seeded(42)
+    var dice = List<i64>.new()
+    for i in 0..12:
+        dice.append(row.between(1, 6))
+    print("{dice}")
+    print("{row.between(-9223372036854775807 - 1, 9223372036854775807)} {row.between(5, 5)} {row.between(3, -3)}")
+    print("{row.float()}")
+    var numbers = List<i64>.new()
+    for i in 1..11:
+        numbers.append(i)
+    row.shuffle(inout numbers)
+    print("{numbers}")
+    let names = ["Ada", "Bo", "Cy"]
+    let nobody = List<i64>.new()
+    print("{row.pick(names) ?? "?"} {row.pick(nobody)}")
+
+    // Every number comes about as often as the others.
+    var seen = [0, 0, 0, 0, 0, 0]
+    for i in 0..60000:
+        seen[usize(random.between(1, 6)) - 1] += 1
+    for n in seen:
+        if n < 9400 or n > 10600:
+            print("one side of the dice came {n} times")
+    for i in 0..1000:
+        let x = random.float()
+        if x < 0.0 or x >= 1.0:
+            print("{x} is outside")
+    random.shuffle(inout numbers)
+    var sum = 0
+    for n in numbers:
+        sum += n
+    let one = random.pick(numbers) ?? 0
+    print("{sum} {one >= 1 and one <= 10} {random.pick(nobody)}")
+
+    let start = time.seconds()
+    time.sleep(0.02)
+    time.sleep(-1.0)
+    let took = time.seconds() - start
+    print("{took >= 0.02 and took < 10.0}")

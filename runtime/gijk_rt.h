@@ -30,11 +30,13 @@
 #include <sys/resource.h>
 #include <unwind.h>
 #endif
+#include <time.h>
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
 #include <malloc.h>
 #include <sys/stat.h>
+#include <wchar.h>
 #endif
 #endif
 
@@ -94,6 +96,32 @@ GIJK_SHARED GijkTrapHook gijk_trap_hook = nullptr;
 [[gnu::weak, gnu::visibility("default")]] GijkTrapHook gijk_trap_hook = nullptr;
 #endif
 
+#ifdef _WIN32
+// Some functions of Windows, written here because windows.h defines thousands of short names.
+struct _CONSOLE_READCONSOLE_CONTROL;
+union _LARGE_INTEGER;
+__declspec(dllimport) int __stdcall GetConsoleMode(void *, unsigned long *);
+__declspec(dllimport) int __stdcall ReadConsoleW(void *, void *, unsigned long, unsigned long *, struct _CONSOLE_READCONSOLE_CONTROL *);
+__declspec(dllimport) unsigned int __stdcall GetConsoleOutputCP(void);
+__declspec(dllimport) int __stdcall SetConsoleOutputCP(unsigned int);
+__declspec(dllimport) int __stdcall MultiByteToWideChar(unsigned int, unsigned long, const char *, int, wchar_t *, int);
+__declspec(dllimport) int __stdcall WideCharToMultiByte(unsigned int, unsigned long, const wchar_t *, int, char *, int, const char *, int *);
+__declspec(dllimport) wchar_t *__stdcall GetCommandLineW(void);
+__declspec(dllimport) void __stdcall Sleep(unsigned long);
+__declspec(dllimport) int __stdcall QueryPerformanceCounter(union _LARGE_INTEGER *);
+__declspec(dllimport) int __stdcall QueryPerformanceFrequency(union _LARGE_INTEGER *);
+
+// The console shows UTF-8 while the program runs, and goes back to what it had.
+GIJK_SHARED unsigned int gijk_console_before = 0;
+#endif
+#if __STDC_HOSTED__
+GIJK_FN void gijk_leave_console(void) {
+#ifdef _WIN32
+    if (gijk_console_before != 0) SetConsoleOutputCP(gijk_console_before);
+#endif
+}
+#endif
+
 [[noreturn]] GIJK_COLD void gijk_trap(const char *message, const char *file, uint32_t line) {
     const GijkTrap trap = {message, file, line};
 #if __STDC_HOSTED__
@@ -104,6 +132,7 @@ GIJK_SHARED GijkTrapHook gijk_trap_hook = nullptr;
         fprintf(stderr, "stopped: %s\n", trap.message);
         if (trap.file != nullptr) fprintf(stderr, "  --> %s:%lu\n", trap.file, (unsigned long)trap.line);
     }
+    gijk_leave_console();
     _Exit(101);
 #else
     if (gijk_trap_hook != nullptr) gijk_trap_hook(&trap);
@@ -1124,7 +1153,126 @@ GIJK_FN void gijk_show_quoted(GijkString *to, GijkStr s, const char *file, uint3
     gijk_show_str(to, GIJK_STR("\""), file, line);
 }
 
+// ---- Numbers from texts ----
+
+// Gives 0, or why it failed: 1 not a number, 2 it does not fit. `most` is the largest number of the type, and `least` how
+// far it goes below 0. A negative number comes as its bits.
+GIJK_FN int gijk_parse_whole(GijkStr s, uint64_t most, uint64_t least, uint64_t *out) {
+    const bool negative = s.len > 0 && s.data[0] == '-';
+    const uint64_t limit = negative ? least : most;
+    size_t i = negative || (s.len > 0 && s.data[0] == '+');
+    if (i == s.len) return 1;
+    uint64_t n = 0;
+    bool fits = true;
+    for (; i < s.len; ++i) {
+        const unsigned digit = (unsigned)(unsigned char)s.data[i] - '0';
+        if (digit > 9) return 1;
+        fits = fits && n <= limit / 10 && digit <= limit - n * 10;
+        if (fits) n = n * 10 + digit;
+    }
+    *out = negative ? 0 - n : n;
+    return fits ? 0 : 2;
+}
+
 #if __STDC_HOSTED__
+// The same for floats. strtod does the rounding. It gets the number without a ".", because its "." is another character
+// in some languages, and with at most 801 digits, because more never change the result.
+GIJK_FN int gijk_parse_float(GijkStr s, bool single, double *out) {
+    enum { MOST = 800 };
+    char text[MOST + 40];
+    size_t count = 0, i = 0;
+    if (s.len > 0 && (s.data[0] == '-' || s.data[0] == '+')) {
+        i = 1;
+        if (s.data[0] == '-') text[count++] = '-';
+    }
+    const size_t first = count;
+    int64_t power = 0, shift = 0;
+    bool any = false, point = false, more = false;
+    for (; i < s.len; ++i) {
+        const char c = s.data[i];
+        if (c == '.' && !point) {
+            point = true;
+            continue;
+        }
+        if (c < '0' || c > '9') break;
+        any = true;
+        if (point) --shift;
+        if (count == first && c == '0') continue;
+        if (count - first < MOST) {
+            text[count++] = c;
+        } else {
+            more = more || c != '0';
+            ++shift;
+        }
+    }
+    if (!any) return 1;
+    if (i < s.len) {
+        if (s.data[i] != 'e' && s.data[i] != 'E') return 1;
+        ++i;
+        const bool down = i < s.len && s.data[i] == '-';
+        if (i < s.len && (s.data[i] == '-' || s.data[i] == '+')) ++i;
+        if (i == s.len) return 1;
+        for (; i < s.len; ++i) {
+            if (s.data[i] < '0' || s.data[i] > '9') return 1;
+            if (power < 1000000000000000000 / 10) power = power * 10 + (s.data[i] - '0');
+        }
+        if (down) power = -power;
+    }
+    if (count == first) {
+        text[count++] = '0';
+        power = shift = 0;
+    }
+    if (more) { // for rounding, it only matters that something comes after
+        text[count++] = '1';
+        --shift;
+    }
+    power += shift;
+    if (power > 100000) power = 100000;
+    if (power < -100000) power = -100000;
+    snprintf(text + count, sizeof text - count, "e%d", (int)power);
+    *out = single ? (double)strtof(text, nullptr) : strtod(text, nullptr);
+    return *out > (single ? FLT_MAX : DBL_MAX) || *out < (single ? -FLT_MAX : -DBL_MAX) ? 2 : 0;
+}
+
+#endif
+
+// What an error says about a text that is no number. A long text is cut, because it is a message for people.
+GIJK_FN void gijk_show_not_a_number(GijkString *to, GijkStr text, const char *why, const char *file, uint32_t line) {
+    size_t end = text.len;
+    if (end > 60) {
+        end = 60;
+        while (!gijk_starts_character(text, end)) --end;
+    }
+    gijk_show_quoted(to, (GijkStr){text.data, end}, file, line);
+    if (end < text.len) gijk_show_str(to, GIJK_STR("..."), file, line);
+    gijk_show_str(to, (GijkStr){why, __builtin_strlen(why)}, file, line);
+}
+GIJK_FN void gijk_show_not_number(GijkString *to, GijkStr text, const char *file, uint32_t line) {
+#if __STDC_HOSTED__
+    double x = 0;
+    const bool fraction = gijk_parse_float(text, false, &x) != 1; // so somebody asked for a whole number
+#else
+    const bool fraction = false;
+#endif
+    gijk_show_not_a_number(to, text, fraction ? " is not a whole number" : " is not a number", file, line);
+}
+GIJK_FN void gijk_show_too_large(GijkString *to, GijkStr text, const char *file, uint32_t line) {
+    gijk_show_not_a_number(to, text, text.len > 0 && text.data[0] == '-' ? " is too small for its type" : " is too large for its type", file, line);
+}
+
+#if __STDC_HOSTED__
+// printf writes the "." of the language of the system when a C program asked for that. Gijk always writes ".".
+GIJK_FN size_t gijk_own_point(char *text, size_t len) {
+    size_t out = 0;
+    for (size_t i = 0; i < len; ++i) {
+        const char c = text[i];
+        const bool known = (c >= '0' && c <= '9') || c == '-' || c == '+' || c == 'e';
+        if (known) text[out++] = c;
+        else if (out == 0 || text[out - 1] != '.') text[out++] = '.'; // it can have several bytes
+    }
+    return out;
+}
+
 // As few digits as give the same number back, and always a "." or an "e".
 GIJK_FN void gijk_show_float(GijkString *to, double x, bool single, const char *file, uint32_t line) {
     char text[40];
@@ -1142,6 +1290,7 @@ GIJK_FN void gijk_show_float(GijkString *to, double x, bool single, const char *
         len = snprintf(text, sizeof text - 2, "%.*g", digits, x);
         if (single ? strtof(text, nullptr) == (float)x : strtod(text, nullptr) == x) break;
     }
+    len = (int)gijk_own_point(text, (size_t)len);
     bool plain = true;
     for (int i = 0; i < len; ++i) plain = plain && text[i] != '.' && text[i] != 'e';
     if (plain) {
@@ -1153,26 +1302,262 @@ GIJK_FN void gijk_show_float(GijkString *to, double x, bool single, const char *
 GIJK_FN void gijk_show_f64(GijkString *to, double x, const char *file, uint32_t line) { gijk_show_float(to, x, false, file, line); }
 GIJK_FN void gijk_show_f32(GijkString *to, float x, const char *file, uint32_t line) { gijk_show_float(to, x, true, file, line); }
 
+// `digits` digits after the ".", rounded as in C: the exact number to the nearest one, and halves to the even digit.
+GIJK_FN GijkString gijk_fixed(double x, size_t digits, const char *file, uint32_t line) {
+    GijkString out = gijk_string_new(nullptr);
+    if (x != x || x > DBL_MAX || x < -DBL_MAX) {
+        gijk_show_float(&out, x, false, file, line);
+        return out;
+    }
+    char text[1500]; // 309 digits before the ".", and no float has more than 1074 after it
+    const size_t exact = digits < 1100 ? digits : 1100;
+    gijk_string_push(&out, (GijkStr){text, gijk_own_point(text, (size_t)snprintf(text, sizeof text, "%.*f", (int)exact, x))}, file, line);
+    if (digits > exact && !gijk_string_try_reserve(&out, out.len + (digits - exact))) gijk_trap_memory(file, line);
+    for (size_t i = exact; i < digits; ++i) out.data[out.len++] = '0';
+    return out;
+}
+
+// ---- Texts of the system ----
+
+// Adds bytes that may not be UTF-8. Every part that is not becomes one replacement character.
+GIJK_FN void gijk_push_any(GijkString *to, GijkStr s, const char *file, uint32_t line) {
+    while (s.len > 0) {
+        size_t fine = 0;
+        while (fine < s.len && (unsigned char)s.data[fine] < 0x80) ++fine;
+        size_t part = 0;
+        for (size_t k = 2; k <= 4 && fine < s.len && k <= s.len - fine && part == 0; ++k)
+            if (gijk_is_utf8((GijkStr){s.data + fine, k})) part = k;
+        gijk_string_push(to, (GijkStr){s.data, fine + part}, file, line);
+        s = gijk_str_from(s, fine + part);
+        if (part > 0 || s.len == 0) continue;
+        gijk_string_push(to, GIJK_STR("\xEF\xBF\xBD"), file, line);
+        do s = gijk_str_from(s, 1);
+        while (s.len > 0 && ((unsigned char)s.data[0] & 0xC0) == 0x80);
+    }
+}
+
+#ifdef _WIN32
+// The name of a file for Windows, which wants UTF-16. The caller frees it. Null when it cannot be a name.
+GIJK_FN wchar_t *gijk_wide_path(GijkStr path) {
+    if (path.len == 0 || path.len > 100000 || gijk_str_contains(path, (GijkStr){"", 1})) return nullptr;
+    wchar_t *out = malloc((path.len + 1) * sizeof *out);
+    if (out == nullptr) return nullptr;
+    out[MultiByteToWideChar(65001, 0, path.data, (int)path.len, out, (int)path.len)] = 0;
+    return out;
+}
+// Adds UTF-16. Half a character becomes a replacement character.
+GIJK_FN void gijk_push_wide(GijkString *to, const wchar_t *text, size_t len, const char *file, uint32_t line) {
+    while (len > 0) {
+        size_t part = len < 100000 ? len : 100000;
+        if (part < len && (text[part - 1] & 0xFC00) == 0xD800) --part;
+        if (!gijk_string_try_reserve(to, to->len + part * 3)) gijk_trap_memory(file, line);
+        to->len += (size_t)WideCharToMultiByte(65001, 0, text, (int)part, to->data + to->len, (int)(part * 3), nullptr, nullptr);
+        text += part;
+        len -= part;
+    }
+}
+#endif
+
+// ---- Input ----
+
+#ifdef _WIN32
+// A line that somebody types in a console window. Only this way every language works.
+GIJK_FN int64_t gijk_read_console(void *console, GijkString *out, const char *file, uint32_t line) {
+    size_t len = 0, room = 0;
+    wchar_t *text = nullptr;
+    int64_t why = 0;
+    while (len == 0 || text[len - 1] != '\n') {
+        if (room - len < 1024) {
+            wchar_t *more = room > SIZE_MAX / 8 ? nullptr : realloc(text, (room * 2 + 2048) * sizeof *text);
+            if (more == nullptr) {
+                why = 3;
+                break;
+            }
+            text = more;
+            room = room * 2 + 2048;
+        }
+        unsigned long got = 0;
+        if (ReadConsoleW(console, text + len, 1024, &got, nullptr) == 0) why = 3;
+        if (got == 0) break;
+        len += got;
+    }
+    if (why == 0 && (len == 0 || text[0] == 0x1A)) why = 1; // Ctrl and Z
+    if (why == 0) {
+        if (text[len - 1] == '\n') --len;
+        if (len > 0 && text[len - 1] == '\r') --len;
+        gijk_push_wide(out, text, len, file, line);
+    }
+    free(text);
+    return why;
+}
+#endif
+
+// The next line of the input, without its end. Gives 0, or 1 at the end, 2 when the line is not UTF-8, 3 when reading failed.
+// It uses the stdin of C, which reads in blocks, so a C program that calls Gijk code loses no input.
+GIJK_FN int64_t gijk_read_line(GijkString *out, const char *file, uint32_t line) {
+#ifdef _WIN32
+    unsigned long mode = 0;
+    void *console = (void *)_get_osfhandle(_fileno(stdin));
+    if (GetConsoleMode(console, &mode) != 0) {
+        fflush(stdout);
+        return gijk_read_console(console, out, file, line);
+    }
+#define GIJK_GETC() _getc_nolock(stdin)
+    _lock_file(stdin);
+#elif defined(__linux__) || defined(__APPLE__)
+#define GIJK_GETC() getc_unlocked(stdin)
+    flockfile(stdin);
+#else
+#define GIJK_GETC() getc(stdin)
+#endif
+    int64_t why = 0;
+    int c = 0;
+    for (;;) {
+        errno = 0;
+        while ((c = GIJK_GETC()) != EOF && c != '\n') {
+            if (out->len == out->capacity && !gijk_string_try_reserve(out, out->len + 1)) break;
+            out->data[out->len++] = (char)c;
+        }
+        if (c != EOF || !ferror(stdin) || errno != EINTR) break;
+        clearerr(stdin); // a signal came
+    }
+    if (c == EOF) why = ferror(stdin) ? 3 : out->len == 0 ? 1 : 0;
+    else if (c != '\n') why = 3; // the line does not fit in memory
+#undef GIJK_GETC
+#ifdef _WIN32
+    _unlock_file(stdin);
+#elif defined(__linux__) || defined(__APPLE__)
+    funlockfile(stdin);
+#endif
+    (void)file;
+    (void)line;
+    if (why != 0) return why;
+    if (c == '\n' && out->len > 0 && out->data[out->len - 1] == '\r') --out->len;
+    return gijk_is_utf8(gijk_as_str(out)) ? 0 : 2;
+}
+GIJK_FN void gijk_show_question(GijkStr question, const char *file, uint32_t line) {
+    gijk_show_str(nullptr, question, file, line);
+    fflush(stdout);
+}
+
+// The words after the name of the program. A library has none.
+GIJK_SHARED struct {
+    int count;
+    void *words; // char ** or wchar_t **
+} gijk_arguments = {0, nullptr};
+
+GIJK_FN size_t gijk_argument_count(const char *, uint32_t) { return gijk_arguments.count > 1 ? (size_t)gijk_arguments.count - 1 : 0; }
+GIJK_FN void gijk_argument(size_t i, GijkString *out, const char *file, uint32_t line) {
+#ifdef _WIN32
+    const wchar_t *word = ((wchar_t **)gijk_arguments.words)[i + 1];
+    gijk_push_wide(out, word, wcslen(word), file, line);
+#else
+    const char *word = ((char **)gijk_arguments.words)[i + 1];
+    gijk_push_any(out, (GijkStr){word, strlen(word)}, file, line);
+#endif
+}
+
+// ---- Time ----
+
+GIJK_FN int64_t gijk_unix_time(const char *, uint32_t) { return (int64_t)time(nullptr); }
+
+// Seconds since some moment, on a clock that nobody sets.
+GIJK_FN double gijk_seconds(const char *, uint32_t) {
+#ifdef _WIN32
+    int64_t now = 0, second = 1;
+    QueryPerformanceCounter((union _LARGE_INTEGER *)&now);
+    QueryPerformanceFrequency((union _LARGE_INTEGER *)&second);
+    return (double)now / (double)second;
+#elif defined(CLOCK_MONOTONIC)
+    struct timespec now = {0};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (double)now.tv_sec + (double)now.tv_nsec / 1e9;
+#else
+    return (double)clock() / CLOCKS_PER_SEC;
+#endif
+}
+// Waits at least so long. A negative time and nan are no time at all.
+GIJK_FN void gijk_sleep(double seconds, const char *file, uint32_t line) {
+    const double end = gijk_seconds(file, line) + seconds;
+    for (double left = seconds; left > 0; left = end - gijk_seconds(file, line)) {
+        const double part = left < 1000 ? left : 1000;
+#ifdef _WIN32
+        Sleep((unsigned long)(part * 1000) + 1);
+#elif defined(__linux__) || defined(__APPLE__)
+        const struct timespec wait = {(time_t)part, (long)((part - (double)(time_t)part) * 1e9)};
+        nanosleep(&wait, nullptr);
+#else
+        (void)part;
+#endif
+    }
+}
+GIJK_FN void gijk_show_date(GijkString *to, const int64_t parts[6], const char *file, uint32_t line) {
+    static const char kAfter[6][5] = {"-", "-", " ", ":", ":", " UTC"};
+    for (int i = 0; i < 6; ++i) {
+        if (parts[i] >= 0 && parts[i] < 10) gijk_show_str(to, GIJK_STR("0"), file, line);
+        gijk_show_i64(to, parts[i], file, line);
+        gijk_show_str(to, (GijkStr){kAfter[i], __builtin_strlen(kAfter[i])}, file, line);
+    }
+}
+
+// ---- Random numbers ----
+
+// SplitMix64. Good for games and samples, not for secrets.
+GIJK_FN uint64_t gijk_random_next(int64_t *state) {
+    uint64_t z = (uint64_t)*state + 0x9E3779B97F4A7C15;
+    *state = (int64_t)z;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EB;
+    return z ^ (z >> 31);
+}
+// Where a new row of random numbers starts. Every thread has its own, which begins at a random value of the system.
+GIJK_FN int64_t gijk_random_start(const char *, uint32_t) {
+    [[maybe_unused]] static _Thread_local int64_t state = 0;
+    [[maybe_unused]] static _Thread_local bool ready = false;
+    if (!ready) {
+        uint64_t bits[2] = {0, 0};
+        if (!gijk_system_random(bits)) bits[0] = (uint64_t)time(nullptr) ^ (uint64_t)(uintptr_t)&state; // the best that is left
+        state = (int64_t)(bits[0] ^ bits[1]);
+        ready = true;
+    }
+    return (int64_t)gijk_random_next(&state);
+}
+// Every number from a to b is as likely as the others: the few values at the top that would repeat some of them are not used.
+GIJK_FN int64_t gijk_random_between(int64_t *state, int64_t a, int64_t b, const char *, uint32_t) {
+    const uint64_t low = (uint64_t)(a < b ? a : b), high = (uint64_t)(a < b ? b : a), count = high - low + 1;
+    uint64_t n = gijk_random_next(state);
+    if (count == 0) return (int64_t)(low + n); // all of them
+    const uint64_t extra = (0 - count) % count; // 2 to the power of 64, modulo count
+    while (n > UINT64_MAX - extra) n = gijk_random_next(state);
+    return (int64_t)(low + n % count);
+}
+GIJK_FN double gijk_random_float(int64_t *state, const char *, uint32_t) { return (double)(gijk_random_next(state) >> 11) * 0x1p-53; }
+
 // ---- Files ----
 
 // Adds a whole file to `out`. Gives 0, or why it failed: 1 not found, 2 not allowed, 3 not UTF-8 text, 4 anything else.
 GIJK_FN int64_t gijk_read_file(GijkStr path, GijkString *out, const char *file, uint32_t line) {
     if (path.len == 0 || gijk_str_contains(path, (GijkStr){"", 1})) return 1; // a zero byte would end the name early
+#ifdef _WIN32
+    wchar_t *name = gijk_wide_path(path);
+    if (name == nullptr) return 4;
+    FILE *f = nullptr;
+    errno = 0;
+    _wfopen_s(&f, name, L"rb"); // _wfopen gives a warning there
+    // For a folder, Windows says "not allowed". Other systems open it, and reading fails.
+    struct _stat64 about;
+    if (f == nullptr && errno == EACCES && _wstat64(name, &about) == 0 && (about.st_mode & _S_IFDIR) != 0) errno = EISDIR;
+    const int why = errno;
+    free(name);
+#else
     GijkString name = gijk_string_with_capacity(path.len + 1, nullptr, file, line);
     gijk_string_push(&name, path, file, line);
     name.data[path.len] = '\0';
     errno = 0;
-#ifdef _WIN32
-    FILE *f = nullptr;
-    fopen_s(&f, name.data, "rb"); // fopen gives a warning there
-    // For a folder, Windows says "not allowed". Other systems open it, and reading fails.
-    struct _stat64 about;
-    if (f == nullptr && errno == EACCES && _stat64(name.data, &about) == 0 && (about.st_mode & _S_IFDIR) != 0) errno = EISDIR;
-#else
     FILE *f = fopen(name.data, "rb");
-#endif
     const int why = errno;
     gijk_string_drop(&name);
+#endif
     if (f == nullptr) return why == ENOENT || why == ENOTDIR ? 1 : why == EACCES || why == EPERM ? 2 : 4;
     const size_t before = out->len;
     for (;;) {
@@ -1256,7 +1641,6 @@ GIJK_FN void gijk_watch_stack(const GijkFunction *functions, size_t count) {
     sigaction(SIGBUS, &action, &gijk_stack.before[1]);
 }
 #elif defined(_WIN32)
-// Two functions of Windows, written here because windows.h defines thousands of short names.
 typedef struct GijkException {
     const struct { unsigned long code; } *record;
     void *context;
@@ -1277,15 +1661,63 @@ GIJK_FN void gijk_watch_stack(const GijkFunction *, size_t) {
 GIJK_FN void gijk_watch_stack(const GijkFunction *, size_t) {}
 #endif
 
-GIJK_FN void gijk_start(const GijkFunction *functions, size_t count) {
 #ifdef _WIN32
-    _setmode(_fileno(stdout), _O_BINARY); // a line ends in "\n" everywhere
+// Splits the command line as every program there does. `main` only gets letters of one language.
+GIJK_FN void gijk_read_arguments(void) {
+    const wchar_t *from = GetCommandLineW();
+    const size_t len = wcslen(from);
+    wchar_t **words = malloc((len / 2 + 2) * sizeof *words + (len + 1) * sizeof(wchar_t)), *to = (wchar_t *)(words + len / 2 + 2);
+    if (words == nullptr) return;
+    int count = 0;
+    while (*from != 0) {
+        words[count] = to;
+        bool quoted = false;
+        for (; *from != 0 && (quoted || (*from != ' ' && *from != '\t')); ++from) {
+            size_t slashes = 0;
+            while (count > 0 && from[slashes] == '\\') ++slashes; // the name of the program has no such rules
+            if (slashes > 0) {
+                const bool quote = from[slashes] == '"';
+                for (size_t i = 0; i < (quote ? slashes / 2 : slashes); ++i) *to++ = '\\';
+                from += slashes;
+                if (quote && slashes % 2 == 1) *to++ = '"';
+                else --from;
+            } else if (*from != '"') {
+                *to++ = *from;
+            } else if (quoted && count > 0 && from[1] == '"') {
+                *to++ = *from++;
+            } else {
+                quoted = !quoted;
+            }
+        }
+        *to++ = 0;
+        ++count;
+        while (*from == ' ' || *from == '\t') ++from;
+    }
+    gijk_arguments.count = count;
+    gijk_arguments.words = words; // for as long as the program runs
+}
+#endif
+
+GIJK_FN void gijk_start(int argument_count, char **arguments, const GijkFunction *functions, size_t count) {
+#ifdef _WIN32
+    (void)argument_count;
+    (void)arguments;
+    gijk_read_arguments();
+    _setmode(_fileno(stdin), _O_BINARY); // a line ends in "\n" everywhere
+    _setmode(_fileno(stdout), _O_BINARY);
+    gijk_console_before = GetConsoleOutputCP(); // 0 without a console
+    if (gijk_console_before != 0) SetConsoleOutputCP(65001);
+#else
+    gijk_arguments.count = argument_count;
+    gijk_arguments.words = arguments;
 #endif
     gijk_watch_stack(functions, count);
 }
 // The exit code of a program that did its work. It is 1 when its output could not be written, such as on a full disk.
 GIJK_FN int gijk_finish(void) {
-    if (fflush(stdout) == 0 && !ferror(stdout)) return 0;
+    const bool written = fflush(stdout) == 0 && !ferror(stdout);
+    gijk_leave_console();
+    if (written) return 0;
     fputs("error: the output could not be written\n", stderr);
     return 1;
 }
@@ -1293,6 +1725,7 @@ GIJK_FN int gijk_finish(void) {
 GIJK_COLD int gijk_failed(GijkString *message) {
     fflush(stdout);
     fprintf(stderr, "error: %.*s\n", (int)(message->len < 100000 ? message->len : 100000), message->len == 0 ? "" : message->data);
+    gijk_leave_console();
     gijk_string_drop(message);
     return 1;
 }

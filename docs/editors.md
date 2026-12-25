@@ -17,8 +17,12 @@ code --install-extension gijk-0.1.0.vsix
 ```
 
 Open a `.gijk` file. If VS Code says that `gijk-lsp` could not be started, put its full path into the setting
-`gijk.serverPath`. When VS Code runs on Windows and Gijk in WSL, open the folder with `code .` from the WSL terminal, and
-install the extension there.
+`gijk.serverPath`.
+
+When VS Code runs on Windows and Gijk in WSL, install the WSL extension of Microsoft first
+(`ms-vscode-remote.remote-wsl`). Then type `code .` in the WSL terminal, in the folder with your programs, and install the
+extension from the terminal of the window that opens. Without the WSL extension, the last command ends with
+`ERR_UNC_HOST_NOT_ALLOWED`.
 
 | To | do this |
 | --- | --- |

@@ -1,0 +1,20 @@
+// Asks for a number until it gets one.
+import std.io
+
+fn ask_number(question: str) -> i64 ! InputError:
+    while true:
+        let answer = io.ask(question) catch |e|:
+            match e:
+                NotText -> print("I cannot read that.")
+                _:
+                    return e
+            continue
+        let n = answer.parse<i64>() catch |e|:
+            print("{e}, please try again")
+            continue
+        return n
+
+pub fn main() -> void ! Error:
+    let a = try ask_number("First number: ")
+    let b = try ask_number("Second number: ")
+    print("The sum is {a + b}")

@@ -2,7 +2,7 @@
 
 What works now. Updated after every step of the Gijk Master Plan v9.1.
 
-**Current step:** Phase 4. Steps 4.1 to 4.3 are done. Gates 1, 2 and 3 passed on 25 December 2026. For Gate 3, the test programs
+**Current step:** Phase 4. Steps 4.1 to 4.4 are done. Gates 1, 2 and 3 passed on 25 December 2026. For Gate 3, the test programs
 ran
 with the memory sanitizer on Linux, macOS and Windows. The 100,000 generated programs ran on one Linux machine, because CI has no
 Lean; CI repeats the comparison with 150 of them on every system.
@@ -51,7 +51,13 @@ Lean; CI repeats the comparison with 150 of them on every system.
   program with the Gijk file and line. `gijk build --emit-c` writes the C code.
 - `Error`: a general error type that takes in every other error, for `main` and scripts.
 - A function that calls itself without end stops the program with a message and the line of a function in the circle.
-- `tests/run/`: 52 programs with their output. Each one is compiled with clang and gcc, at `-O0` with sanitizers and at `-O3`.
+- `tests/run/`: 54 programs with their output. Each one is compiled with clang and gcc, at `-O0` with sanitizers and at `-O3`.
+- `io.ask` and `io.read_line` for the keyboard and for piped input, `process.args()`, `parse<N>()` for every number type,
+  `fixed(n)` for floats, `std.time` and `std.random` (first day). Bad input is always an error that `catch` can handle.
+  `tests/test_input.py` sends 1 GB through a pipe with flat memory use, a line of 100 MB, wrong UTF-8, an early end, and
+  words with spaces and letters of several languages. On Windows, the arguments and file paths are UTF-8. Typing into a
+  Windows console window works the same way in the code, but no test can press the keys there.
+- `gijk run file.gijk words`: the program gets the words. Options of gijk stand before the file.
 - `gijk build --lib file.gijk`: a header, the C code, a static and a shared library from the functions with `@export_c`. The
   header works as C99 and as C++11. Every function checks its arguments first: null pointers, addresses, lengths, UTF-8, `bool`
   and enum values, and memory that an `inout` argument shares with another one. A type without a form in C is an error with a
