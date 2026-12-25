@@ -355,6 +355,18 @@ The tests found an older mistake: a list of a simple enum, such as `[Color.Red]`
 | There is no time limit. | Nobody can say what is too long for all programs. |
 | The programs 53 to 56 of `tests/run/` became Gijk tests in `tests/std/`. `test_input.py` and `test_files.py` stay. | Those two need a terminal, pipes, rights or a comparison with Python. |
 
+## Step 4.7: More random safety tests
+
+| Decision | Reason |
+| --- | --- |
+| The random programs are not compared with the Lean model. They run with the memory sanitizer instead. | The model has no fields, maps, texts, errors, `break` or early `return`. |
+| Each random program is repaired with the errors that gijk reports, until gijk accepts it. | Nearly every random program breaks a rule. Repaired ones stay close to the border between allowed and not allowed, where mistakes hide. |
+| A program also keeps a copy of what each view shows, and compares it at every later use. | The sanitizer sees freed memory, but not a value that changed while something looks at it. |
+| Each program also gets one planted mistake, and gijk must report it. | This finds rules that are missing, not only rules that are wrong. |
+| `ctest` runs 200 programs, and the 10,000 are started by hand. | The long run takes over 3 minutes on 4 cores. |
+| E0302 has a second message for an `inout` value that is replaced on one path only. | The old message named the wrong cause. The rule did not change. |
+| That program is in `tests/too_strict/`. | It is safe, and gijk rejects it because the rule looks at both paths together. |
+
 ## Later
 
 - For editors: names that complete while you type, and all uses of a name.
@@ -362,12 +374,19 @@ The tests found an older mistake: a list of a simple enum, such as `[Color.Red]`
 - For C code: objects of Gijk that C keeps without looking inside, such as a `Map`, and the text of an error.
 - The Lean model has no struct fields, maps, texts, `break` or early `return`; step 3.3 tests them only by hand. Rahmatulloh
   agreed on 25 December 2026 to close this in two steps:
-  - Step 4.7, before v0.1: at least 10,000 random programs with these parts and with errors, run with the memory sanitizer.
+  - Step 4.7, before v0.1 (done): at least 10,000 random programs with these parts and with errors, run with the memory sanitizer.
   - Step 8.3, before v1.0: the Lean proof for the same parts, errors included.
 - New in the plan, all as library functions of SPEC 3.5: input, numbers, time and random (step 4.4), files, lists, text and
   sets (4.5), `gijk test` (4.6), scripts and project tools (5.6), and debugging in VS Code (5.7). The replacement of a C parser is now step 4.8.
 - Look again at attributes on functions inside a struct if real code, such as the standard library, shows that the extra
   function is awkward.
+- A small type in `std` for a piece of a text: its start and end as plain numbers, which a struct may store, and which become a
+  view again together with the text they belong to. Only a library type, with no new grammar and no change to E0301. Rahmatulloh
+  agreed on 25 December 2026 to note it. The darkhttpd parser of step 4.8 had to write such a type itself, `Part`, for every
+  piece of a request; there it is a piece of bytes, so the type should work for `view [u8]` too.
+- For step 6.3: try `rustls` through its C interface as the TLS library of `std.http`, and compare it with a TLS library written in
+  C on speed, size, and how easily users can install it. TLS reads what strangers send, so a memory mistake there is dangerous.
+  Rahmatulloh agreed on 25 December 2026 to note it.
 - Colours in terminal output.
 - Warn about invisible characters that reorder text in comments and strings.
 - After 1.0: a Gijk library for building web pages, with no new grammar. Look at it again if browsers give WebAssembly direct
