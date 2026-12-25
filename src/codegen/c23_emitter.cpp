@@ -38,6 +38,7 @@ public:
         restart();
         queue_.clear();
         known_.clear();
+        calls_.clear();
         code_.clear();
         prototypes_.clear();
         return round();
@@ -51,15 +52,17 @@ private:
     };
 
     std::string round() {
+        now_.clear();
         const std::string start = main_function();
         for (std::size_t i = 0; i < queue_.size(); ++i) { // the queue grows while it runs
             const Instance next = queue_[i];
+            now_ = next.name;
             function(next);
         }
         const std::string types = definitions();
         const std::string file(sources_.file(program_.modules[0].file).name());
         std::string head = "// Made by gijk from " + file + ". Changes here are lost when it is built again.\n#include \"gijk_rt.h\"\n\n";
-        return head + types + '\n' + prototypes_ + helper_prototypes() + '\n' + helpers() + code_ + start;
+        return head + types + '\n' + prototypes_ + helper_prototypes() + '\n' + helpers() + code_ + recursive_functions() + start;
     }
 
     // ---- Functions ----
@@ -81,6 +84,7 @@ private:
         wish += '_' + std::string(names_.text(f.name));
         for (std::size_t i = first; i < with.size(); ++i) wish += '_' + name_of(with[i]);
         const std::string name = global(key, wish.substr(0, 150));
+        if (!now_.empty()) calls_[now_].insert(name);
         if (known_.insert(name).second) queue_.push_back({index, with, name});
         return name;
     }
@@ -705,12 +709,41 @@ private:
 
     // ---- Start of the program ----
 
+    // Every function that can call itself, with its place, for the message when the stack is full. Functions that call
+    // nothing more in the list, or that nothing in the list calls, leave it until no more do.
+    std::string recursive_functions() {
+        std::map<std::string, std::set<std::string>> by; // who calls it
+        for (const auto& [from, all] : calls_)
+            for (const std::string& to : all) by[to].insert(from);
+        std::set<std::string> left = known_;
+        std::vector<std::string> look(left.begin(), left.end());
+        const auto none_left = [&](const std::set<std::string>& all) {
+            return std::none_of(all.begin(), all.end(), [&](const std::string& n) { return left.contains(n); });
+        };
+        while (!look.empty()) {
+            const std::string name = look.back();
+            look.pop_back();
+            if (!left.contains(name) || (!none_left(calls_[name]) && !none_left(by[name]))) continue;
+            left.erase(name);
+            look.insert(look.end(), calls_[name].begin(), calls_[name].end());
+            look.insert(look.end(), by[name].begin(), by[name].end());
+        }
+        std::string out = "// Functions that can call themselves.\nstatic const GijkFunction gijk_recursive[] = {\n";
+        for (const Instance& i : queue_) {
+            if (!left.contains(i.name)) continue;
+            const FnDecl& f = program_.functions[i.function];
+            const Span at = program_.modules[f.module].ast.span(f.node);
+            out += "    {(void (*)(void))" + i.name + ", " + quoted(sources_.file(at.file).name()) + ", " + std::to_string(line_of(at)) + "},\n";
+        }
+        return out + "    {nullptr, nullptr, 0},\n};\n\n";
+    }
+
     std::string main_function() {
         const FnDecl& f = program_.functions[program_.main];
         decl_ = &f;
         with_.clear();
         const std::string name = instance(program_.main, {});
-        std::string out = "int main(void) {\n    gijk_start();\n";
+        std::string out = "int main(void) {\n    gijk_start(gijk_recursive, sizeof gijk_recursive / sizeof *gijk_recursive - 1);\n";
         if (f.error == type::None) return out + "    " + name + "();\n    return gijk_finish();\n}\n";
         const TypeId result = result_of(f), error = types_.arg(result, 1);
         out += "    " + declare(type(result), "result") + " = " + name + "();\n    if (result.ok) return gijk_finish();\n    GijkString message = gijk_string_new(nullptr);\n";
@@ -722,6 +755,8 @@ private:
     const std::vector<Function>& all_;
     std::vector<Instance> queue_;
     std::set<std::string> known_;
+    std::map<std::string, std::set<std::string>> calls_;
+    std::string now_; // the function that is being written
     std::string code_, prototypes_;
 
     // The function that is being written.

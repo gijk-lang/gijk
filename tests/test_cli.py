@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Runs the gijk command on real files. Usage: test_cli.py path/to/gijk"""
-import pathlib, subprocess, sys, tempfile
+import pathlib, shutil, subprocess, sys, tempfile
 
 GIJK = pathlib.Path(sys.argv[1]).resolve()
 failures = 0
@@ -60,6 +60,12 @@ def main():
         check("the program runs alone", (made.returncode, made.stdout), (1, "made\n"))
         check("--emit-c", run(folder, "build", "--emit-c", "good.gijk"), (0, "", ""))
         check("the C files", ((folder / "good.c").exists(), (folder / "gijk_rt.h").exists()), (True, True))
+        (folder / "deep.gijk").write_text("fn f(n: i64) -> i64:\n    return 1 + f(n + 1)\n\npub fn main():\n    print(\"{f(0)}\")\n")
+        code, out, err = run(folder, "run", "deep.gijk")
+        check("a full stack", (code, out, err.splitlines()[:1]),
+              (101, "", ["stopped: the program ran out of stack, because functions call each other too many times"]))
+        if shutil.which("clang") and sys.platform != "win32": check("its place", err.splitlines()[1:], ["  --> deep.gijk:1"])
+
         code, out, err = run(folder, "run", "--cc=no-such-compiler", "good.gijk")
         check("no C compiler", (code, out, err.splitlines()[0]), (1, "", "error[E0908]: no C compiler that knows C23 was found"))
         code, out, err = run(folder, "build", "good.gijk", "-o")
