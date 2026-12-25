@@ -26,6 +26,36 @@ def outlives : Sym → Sym → Bool
   | .arg _, .dest => true
   | a, b => decide (a = b)
 
+/-! A value made from several others can have parts in several regions, such as a struct with a text from each of two
+    parameters. The checker keeps the list of them, and the value is usable while all of them are there. -/
+
+/-- The parts in `as` stay as long as something in `bs` does. With one region in each, this is `outlives`. -/
+def outlivesAll (as bs : List Sym) : Bool := as.all fun a => bs.any fun b => outlives a b
+
+/-- A fixed order, so that the same regions always give the same list. -/
+def Sym.before : Sym → Sym → Bool
+  | .heap, _ => true
+  | _, .heap => false
+  | .dest, _ => true
+  | _, .dest => false
+  | .arg i, .arg j => decide (i ≤ j)
+  | .arg _, _ => true
+  | _, .arg _ => false
+  | .reg i, .reg j => decide (i ≤ j)
+  | .reg _, _ => true
+  | _, .reg _ => false
+  | .loc i, .loc j => decide (i ≤ j)
+
+def insertSym (s : Sym) : List Sym → List Sym
+  | [] => [s]
+  | t :: ts => if s.before t then s :: t :: ts else t :: insertSym s ts
+
+/-- Adds a region. One that outlives another in the list says nothing new, so only the shortest-lived are kept. -/
+def addSym (l : List Sym) (s : Sym) : List Sym :=
+  if l.any fun h => outlives s h then l else insertSym s (l.filter fun h => !outlives h s)
+
+def join (as bs : List Sym) : List Sym := bs.foldl addSym as
+
 inductive Own
   | var (x : Nat)     -- the view borrows local variable x
   | par (j : Nat)     -- the view is view parameter j
@@ -40,6 +70,7 @@ inductive Stmt
   | copy (x y : Nat) (r : Sym)        -- var x = y.copy() using r
   | copyV (x v : Nat) (r : Sym)       -- var x = v.copy() using r, v a view
   | move (x y : Nat)                  -- var x = y
+  | both (x y z : Nat)                -- var x = Pair.{ first: y, second: z }, both are moved
   | append (x y : Nat)                -- x.append(y), y is moved
   | pop (x y : Nat)                   -- var x = y.pop()
   | use (x : Nat)
@@ -54,7 +85,7 @@ inductive Stmt
 
 inductive Ret
   | none
-  | own (x : Nat) (src : Sym)         -- returns variable x, `from src`
+  | own (x : Nat) (srcs : List Sym)   -- returns variable x, `from` all of `srcs`
   | view (v j : Nat)                  -- returns view v, `from` view parameter j
   deriving Repr
 
@@ -75,10 +106,12 @@ inductive Val
   | leaf
   | node (id p e : Nat) (items : Val)
   | cons (hd tl : Val)
+  | pair (id : Nat) (a b : Val)       -- a struct made from two values; it has no buffer of its own
   deriving Repr
 
 def Val.id : Val → Nat
   | .node i _ _ _ => i
+  | .pair i _ _ => i
   | _ => 0
 
 /-- `n` regions are open. Position p has epoch `ep p`; reset and reopening change it. -/
@@ -108,6 +141,7 @@ def live (G : Glob) : Val → Bool
   | .leaf => true
   | .node _ p e t => decide (p < G.n) && decide (G.ep p = e) && live G t
   | .cons h t => live G h && live G t
+  | .pair _ a b => live G a && live G b
 
 def upd {α : Type} (f : Nat → Option α) (x : Nat) (v : Option α) : Nat → Option α :=
   fun y => if y = x then v else f y
@@ -139,6 +173,7 @@ def retag (i p e : Nat) : Val → Val
   | .leaf => .leaf
   | .node _ _ _ t => .node i p e (retag i p e t)
   | .cons h t => .cons (retag i p e h) (retag i p e t)
+  | .pair _ a b => .pair i (retag i p e a) (retag i p e b)
 
 def appendVal (i : Nat) (y : Val) : Val → Val
   | .node _ p e t => .node i p e (.cons y t)
@@ -211,6 +246,11 @@ def exec (P : List Fn) : Nat → Stmt → Frame → Glob → Res
     | .move x y => match read F G y with
       | some v => .ok { F with env := upd (upd F.env y none) x (some v) } G
       | none => .bad
+    | .both x y z => match read F G y, read F G z with
+      | some a, some b =>
+        if y = z then .bad else
+        .ok { F with env := upd (upd (upd F.env y none) z none) x (some (.pair G.fresh a b)) } (tick G)
+      | _, _ => .bad
     | .append x y => match read F G x, read F G y with
       | some a, some b =>
         if x = y then .bad else
@@ -289,17 +329,17 @@ structure Rules where
 def newRules : Rules := ⟨true, true, true, true⟩
 
 structure St where
-  s : List (Nat × Sym)                -- usable variables and their regions
+  s : List (Nat × List Sym)           -- usable variables and the regions of their parts
   w : List (Nat × Own)                -- usable views and what they borrow
 
-def has (l : List (Nat × Sym)) (x : Nat) : Bool := l.any fun e => decide (e.1 = x)
+def has (l : List (Nat × List Sym)) (x : Nat) : Bool := l.any fun e => decide (e.1 = x)
 
-def ownedOk (l : List (Nat × Sym)) : Own → Bool
+def ownedOk (l : List (Nat × List Sym)) : Own → Bool
   | .var x => has l x
   | .par _ => true
 
 /-- Keep only the views whose owner is still usable. -/
-def norm (s : List (Nat × Sym)) (w : List (Nat × Own)) : St :=
+def norm (s : List (Nat × List Sym)) (w : List (Nat × Own)) : St :=
   ⟨s, w.filter fun e => ownedOk s e.2⟩
 
 def look {α : Type} (l : List (Nat × α)) (x : Nat) : Option α :=
@@ -317,15 +357,15 @@ def killAll (S : St) : List Nat → St
   | [] => S
   | x :: xs => killAll (kill S x) xs
 
-def setVar (S : St) (x : Nat) (r : Sym) : St :=
+def setVar (S : St) (x : Nat) (r : List Sym) : St :=
   let K := kill S x; ⟨(x, r) :: K.s, K.w⟩
 
-def setAll (S : St) (r : Sym) : List Nat → St
+def setAll (S : St) (r : List Sym) : List Nat → St
   | [] => S
   | x :: xs => setAll (setVar S x r) r xs
 
 /-- Moved arguments are gone; `inout` arguments keep their region. -/
-def afterSt (S : St) (dst : Option Sym) (bys ins : List Nat) : St :=
+def afterSt (S : St) (dst : Option (List Sym)) (bys ins : List Nat) : St :=
   match dst with
   | some a => setAll (killAll S bys) a ins
   | none => killAll S bys
@@ -346,24 +386,41 @@ def sub (A B : St) : Bool :=
 def meet (A B : St) : St :=
   norm (A.s.filter fun e => B.s.contains e) (A.w.filter fun e => B.w.contains e)
 
-def mapRet (d : Option Sym) (bs regs : List Sym) : Sym → Option Sym
-  | .heap => some .heap
+/-- What a region in a signature means for the caller. -/
+def mapRet (d : Option (List Sym)) (bs : List (List Sym)) (regs : List Sym) : Sym → Option (List Sym)
+  | .heap => some [.heap]
   | .dest => d
   | .arg i => bs[i]?
-  | .reg i => regs[i]?
+  | .reg i => (regs[i]?).map fun r => [r]
   | .loc _ => none
 
-def sameDest (R : Rules) : List Sym → Option (Option Sym)
+/-- `from a, b`: the caller only knows that the parts of the result are in the regions of `a` and `b`. -/
+def mapRets (d : Option (List Sym)) (bs : List (List Sym)) (regs : List Sym) : List Sym → Option (List Sym)
+  | [] => none
+  | [s] => mapRet d bs regs s
+  | s :: ss => match mapRet d bs regs s, mapRets d bs regs ss with
+    | some a, some b => some (join a b)
+    | _, _ => none
+
+def sameDest (R : Rules) : List (List Sym) → Option (Option (List Sym))
   | [] => some none
   | a :: as => if !R.oneDest || as.all (fun b => decide (b = a)) then some (some a) else none
 
-def flowOk (R : Rules) (bs : List Sym) : Option Sym → Bool
+def flowOk (R : Rules) (bs : List (List Sym)) : Option (List Sym) → Bool
   | none => true
-  | some a => !R.flow || bs.all fun b => outlives b a
+  | some a => !R.flow || bs.all fun b => outlivesAll b a
 
 def ownerFree (xs : List Nat) : Own → Bool
   | .var x => !xs.contains x
   | .par _ => true
+
+/-- What is usable before every round of a loop. `f` checks one round. When a round does not leave everything as it
+    was, the loop is checked again with only the part that stayed. Each new try has less, so `n` tries are enough. -/
+def loopSt (f : St → Option St) : Nat → St → Option St
+  | 0, _ => none
+  | n+1, S => match f S with
+    | some A => if sub S A then some S else loopSt f n (meet S A)
+    | none => none
 
 def check (R : Rules) (P : List Fn) (nreg : Nat) : Nat → St → Stmt → Option St
   | _, S, .skip => some S
@@ -373,22 +430,23 @@ def check (R : Rules) (P : List Fn) (nreg : Nat) : Nat → St → Stmt → Optio
   | d, S, .ite a b => match check R P nreg d S a, check R P nreg d S b with
     | some A, some B => some (meet A B)
     | _, _ => none
-  | d, S, .loop a => match check R P nreg d S a with
-    | some A => if sub S A then some S else none
-    | none => none
-  | d, S, .new x r => if usable nreg d r then some (setVar S x r) else none
+  | d, S, .loop a => loopSt (fun T => check R P nreg d T a) (S.s.length + S.w.length + 1) S
+  | d, S, .new x r => if usable nreg d r then some (setVar S x [r]) else none
   | d, S, .copy x y r => match look S.s y with
-    | some _ => if usable nreg d r then some (setVar S x r) else none
+    | some _ => if usable nreg d r then some (setVar S x [r]) else none
     | none => none
   | d, S, .copyV x v r => match look S.w v with
-    | some _ => if usable nreg d r then some (setVar S x r) else none
+    | some _ => if usable nreg d r then some (setVar S x [r]) else none
     | none => none
   | _, S, .move x y => match look S.s y with
     | some a => some (setVar (kill S y) x a)
     | none => none
+  | _, S, .both x y z => match look S.s y, look S.s z with
+    | some a, some b => if y ≠ z then some (setVar (kill (kill S y) z) x (join a b)) else none
+    | _, _ => none
   | _, S, .append x y => match look S.s x, look S.s y with
     | some a, some b =>
-      if x ≠ y ∧ outlives b a = true then
+      if x ≠ y ∧ outlivesAll b a = true then
         some (setVar (kill S y) x a)
       else none
     | _, _ => none
@@ -408,17 +466,17 @@ def check (R : Rules) (P : List Fn) (nreg : Nat) : Nat → St → Stmt → Optio
     | some _ => some S
     | none => none
   | d, S, .region a => match check R P nreg (d+1) S a with
-    | some A => some (norm (A.s.filter fun e => outlives e.2 (.loc d) && decide (e.2 ≠ .loc d)) A.w)
+    | some A => some (norm (A.s.filter fun e => e.2.all fun s => outlives s (.loc d) && decide (s ≠ .loc d)) A.w)
     | none => none
   | d, S, .reset k =>
     if k < d then
       if R.deepReset then
-        some (norm (S.s.filter fun e => outlives e.2 (.loc k) && decide (e.2 ≠ .loc k)) S.w)
-      else some (norm (S.s.filter fun e => decide (e.2 ≠ .loc k)) S.w)
+        some (norm (S.s.filter fun e => e.2.all fun s => outlives s (.loc k) && decide (s ≠ .loc k)) S.w)
+      else some (norm (S.s.filter fun e => !e.2.contains (.loc k)) S.w)
     else none
   | _, S, .resetP i =>
     if R.ownerReset then none
-    else some (norm (S.s.filter fun e => decide (e.2 ≠ .reg i)) S.w)
+    else some (norm (S.s.filter fun e => !e.2.contains (.reg i)) S.w)
   | d, S, .call f bys ins vws regs res =>
     match P[f]? with
     | none => none
@@ -435,7 +493,7 @@ def check (R : Rules) (P : List Fn) (nreg : Nat) : Nat → St → Stmt → Optio
             let K := afterSt S dst bys ins
             match fn.ret with
             | .none => some K
-            | .own _ src => match mapRet dst bs regs src with
+            | .own _ srcs => match mapRets dst bs regs srcs with
               | some r => some (setVar K res r)
               | none => none
             | .view _ j => match vws[j]? with
@@ -447,15 +505,15 @@ def check (R : Rules) (P : List Fn) (nreg : Nat) : Nat → St → Stmt → Optio
       | _, _, _ => none
 
 def startSt (fn : Fn) : St :=
-  ⟨(List.range fn.nby).map (fun i => (i, Sym.arg i)) ++
-   (List.range fn.nin).map (fun i => (fn.nby + i, Sym.dest)),
+  ⟨(List.range fn.nby).map (fun i => (i, [Sym.arg i])) ++
+   (List.range fn.nin).map (fun i => (fn.nby + i, [Sym.dest])),
    (List.range fn.nvw).map fun j => (j, Own.par j)⟩
 
 def retOk (fn : Fn) (S : St) : Ret → Bool
   | .none => true
-  | .own x src => match look S.s x with
-    | some a => outlives a src && decide (x < fn.nby ∨ fn.nby + fn.nin ≤ x) &&
-        (match src with | .loc _ => false | _ => true)
+  | .own x srcs => match look S.s x with
+    | some a => outlivesAll a srcs && decide (x < fn.nby ∨ fn.nby + fn.nin ≤ x) &&
+        srcs.all fun s => match s with | .loc _ => false | _ => true
     | none => false
   | .view v j => match look S.w v with
     | some o => decide (o = .par j)
@@ -465,7 +523,7 @@ def retOk (fn : Fn) (S : St) : Ret → Bool
 def checkFn (R : Rules) (P : List Fn) (fn : Fn) : Bool :=
   match check R P fn.nreg 0 (startSt fn) fn.body with
   | some S => ((List.range fn.nin).all fun i => match look S.s (fn.nby + i) with
-      | some a => outlives a .dest
+      | some a => outlivesAll a [.dest]
       | none => false) && retOk fn S fn.ret
   | none => false
 

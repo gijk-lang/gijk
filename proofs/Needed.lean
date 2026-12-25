@@ -40,9 +40,22 @@ def useful : List Fn := [⟨0,0,0,0, .region (.seq (.new 0 (.loc 0)) (.seq
    (.loop (.region (.seq (.new 1 (.loc 1)) (.seq (.view 0 1)
      (.seq (.call 1 [] [] [0] [.loc 0] 2) (.call 2 [2] [0] [] [] 9))))))
    (.seq (.view 3 0) (.seq (.useV 3) (.seq (.use 0) (.seq (.reset 0) (.seq (.new 0 (.loc 0)) (.use 0)))))))), .none⟩,
-  ⟨0,0,1,1, .copyV 0 0 (.reg 0), .own 0 (.reg 0)⟩, keepFn]
+  ⟨0,0,1,1, .copyV 0 0 (.reg 0), .own 0 [.reg 0]⟩, keepFn]
 def finishes : Res → Bool | .ok _ _ => true | _ => false
 theorem useful_accepted : checkProg newRules useful = true ∧ finishes (run useful 60 bits) = true := by decide
+/-- `from a, b`: pair(a, b) holds both of them, so the result ends with the shorter-lived one. Variable 0 lives in the
+    outer region and 1 in the inner one. Using the result in the inner region is fine, after it is not. -/
+def bothFn : Fn := ⟨2, 0, 0, 0, .both 2 0 1, .own 2 [.arg 0, .arg 1]⟩
+def twoSources (f : Fn) (inside after : Stmt) : List Fn := [⟨0,0,0,0, .region (.seq (.new 0 (.loc 0)) (.seq
+  (.region (.seq (.new 1 (.loc 1)) (.seq (.call 1 [0,1] [] [] [] 2) inside))) after)), .none⟩, f]
+theorem two_sources : checkProg newRules (twoSources bothFn (.use 2) .skip) = true ∧
+    checkProg newRules (twoSources bothFn .skip (.use 2)) = false ∧
+    isBad (run (twoSources bothFn .skip (.use 2)) 50 bits) = true := by decide
+
+/-- Naming only one of the two sources is rejected in the function itself. -/
+theorem both_sources_needed : checkFn newRules [] bothFn = true ∧
+    checkFn newRules [] { bothFn with ret := .own 2 [.arg 0] } = false := by decide
+#print axioms two_sources
 #print axioms flow_needed
 #print axioms useful_accepted
 end Gijk

@@ -1,0 +1,9 @@
+// E0304: `best` looks at one list or the other, depending on the path, and nothing changes either of them
+fn longest(a: List<String>, b: List<String>):
+    var best = view a
+    if b.len > a.len:
+        best = view b
+    print(best.len)
+
+pub fn main():
+    longest(["a"], ["b", "c"])

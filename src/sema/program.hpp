@@ -137,6 +137,7 @@ struct FnDecl {
     bool was_called = false;
     enum class State : std::uint8_t { New, Busy, Done } state = State::New;
     std::vector<Local> locals; // the parameters first
+    std::vector<std::uint32_t> from; // parameters after `from`, as they are written
 };
 
 struct Declared {
@@ -178,6 +179,8 @@ struct Program {
     }
     // Plain values copy, everything that owns something else moves.
     bool is_copy(TypeId t);
+    // Does it look at a value of someone else? `view T`, `inout T`, `str`, and everything with one of them inside.
+    bool borrows(TypeId t) const;
     // Can `.copy()` make a second value?
     bool copies(TypeId t, unsigned depth = 0);
     // Can it be printed?

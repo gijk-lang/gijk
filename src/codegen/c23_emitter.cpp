@@ -119,8 +119,12 @@ private:
         while (next_comment_ < comments.size() && comments[next_comment_].start < span.start) ++next_comment_;
 
         std::string params;
-        for (std::size_t i = 0; i < decl_->params.size(); ++i)
-            params += (i == 0 ? "" : ", ") + declare(type(fill(decl_->params[i].type)), locals_[i]);
+        for (std::size_t i = 0; i < decl_->params.size(); ++i) {
+            const TypeId t = fill(decl_->params[i].type);
+            // Rule 3: nothing else in the call can reach what an `inout` parameter points at. Only a region may be lent twice.
+            const bool alone = types_.kind(t) == TypeKind::Inout && is_pointer(t) && types_.arg(t) != type::Region;
+            params += (i == 0 ? "" : ", ") + declare(type(t), (alone ? "restrict " : "") + locals_[i]);
+        }
         const TypeId result = result_of(*decl_);
         const std::string signature = "static " + declare(type(result), it.name) + '(' + (params.empty() ? "void" : params) + ')';
         prototypes_ += signature + ";\n";
@@ -235,7 +239,11 @@ private:
         --depth_;
     }
 
-    bool drops(const Stmt& s) { return s.kind == StmtKind::Drop && s.drop != DropKind::Never && needs_drop(fill(f_->locals[s.local].type)); }
+    TypeId dropped_type(const Stmt& s) {
+        const TypeId t = fill(f_->locals[s.local].type);
+        return f_->locals[s.local].is_inout ? types_.arg(t) : t;
+    }
+    bool drops(const Stmt& s) { return s.kind == StmtKind::Drop && s.drop != DropKind::Never && needs_drop(dropped_type(s)); }
     bool empty(BlockIdx b) {
         for (const StmtIdx i : f_->blocks[b]) {
             const Stmt& s = f_->stmts[i];
@@ -352,7 +360,9 @@ private:
         case StmtKind::Drop:
             if (!drops(s)) return;
             at(s.span);
-            return drop_place(fill(f_->locals[s.local].type), locals_[s.local], s.drop, s.local);
+            drop_place(dropped_type(s), f_->locals[s.local].is_inout ? follow(locals_[s.local]) : locals_[s.local], s.drop, s.local);
+            if (f_->locals[s.local].flag) put(flags_[s.local] + " = false;"); // it may end before its block does
+            return;
         case StmtKind::Scope:
             // Names are different in the whole function, so a block needs no braces.
             block(s.then);
@@ -372,7 +382,7 @@ private:
         at(s.span);
         before(s.b);
         const TypeId t = type_of(s.a);
-        const std::uint32_t root = root_of(s.a);
+        const std::uint32_t caller = f_->caller_variable(s.a), root = caller != kNoIndex ? caller : root_of(s.a);
         const std::string v = value(s.b, true), to = place(s.a);
         if (s.drop == DropKind::Never || s.drop == DropKind::Unknown || !needs_drop(t)) {
             put(to + " = " + v + ';');
@@ -384,7 +394,7 @@ private:
         }
         if (root == kNoIndex) return;
         const LocalVar& l = f_->locals[root];
-        if (l.flag && (f_->exprs[s.a].op == Op::Local || l.hidden)) put(flags_[root] + " = true;");
+        if (l.flag && (f_->exprs[s.a].op == Op::Local || l.hidden || caller != kNoIndex)) put(flags_[root] + " = true;");
     }
 
     void branch(const Stmt& s) {

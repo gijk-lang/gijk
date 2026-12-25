@@ -1,0 +1,11 @@
+// E0245: `ys` could change the list that it only looks at, so `first` read freed memory (found on 25 December 2026)
+fn sneaky(xs: view List<String>):
+    var ys = xs
+    for i in 0..100:
+        ys.append("more {i}")
+
+pub fn main():
+    let xs = ["a{1}"]
+    let first = view xs[0]
+    sneaky(view xs)
+    print(first)

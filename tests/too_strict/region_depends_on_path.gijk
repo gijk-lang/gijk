@@ -1,0 +1,8 @@
+// E0302: `names` is in region `a` or in no region, depending on the path, and both are still there
+pub fn main():
+    let short = true
+    region a:
+        var names = List<String>.new()
+        if short:
+            names = List<String>.new() using a
+        print(names.len)

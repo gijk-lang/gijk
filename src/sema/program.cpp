@@ -36,6 +36,18 @@ bool Program::is_copy(TypeId t) {
     }
 }
 
+bool Program::borrows(TypeId t) const {
+    t = types.shallow(t);
+    switch (types.kind(t)) {
+    case TypeKind::View: case TypeKind::Inout: case TypeKind::Str: case TypeKind::Pieces: return true;
+    case TypeKind::Handle: return false; // it only remembers a number
+    default:
+        for (const TypeId a : types.args(t))
+            if (borrows(a)) return true;
+        return false;
+    }
+}
+
 bool Program::copies(TypeId t, unsigned depth) {
     t = types.shallow(t);
     switch (types.kind(t)) {

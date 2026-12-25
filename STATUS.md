@@ -2,12 +2,13 @@
 
 What works now. Updated after every step of the Gijk Master Plan v9.1.
 
-**Current step:** 2.4 (C23 emitter), Phase 2. Gate 1 passed on 25 December 2026.
+**Current step:** 3.4 (check and fix), Phase 3. Gate 3 is open until macOS and Windows have passed. Gates 1 and 2 passed on 25 December 2026.
 
 ## Works
 
 - `SPEC.md` holds Part 3 of the plan (SPEC v0.4.1). `tools/gijk_parse.py` accepts every code block in it.
 - The build: C++20 with CMake on Linux, macOS and Windows, with ASan and UBSan on Linux and macOS.
+  The Gijk programs of the tests run with both on Windows too.
 - `src/core/arena.hpp`: bump allocator.
 - `src/core/interner.hpp`: one `uint32_t` number (`SymId`) for every name.
 - `src/core/source.hpp`: source files, byte offset to line and column, counted in characters.
@@ -25,9 +26,21 @@ What works now. Updated after every step of the Gijk Master Plan v9.1.
 - `src/sema/`: modules and imports, declarations in any order, types of locals and of private functions from their use, `?T`
   with smart casts, `T ! E` with `try`, `catch` and `??`, `match` that covers every value, generic functions and structs, and
   constants. It reports 94 kinds of mistakes (E0201 to E0299). A type error shows where the needed type comes from.
+- `gijk check --json file.gijk`: the same mistakes for editors and other tools.
+- `gijk fix file.gijk`: adds `.copy()`, `var`, `inout` or `from`, or moves a new value to the region that lives long enough. It
+  writes the file only when it has no mistakes left.
 - `src/hir/`: the program in small steps, with every move, copy, drop, index check and overflow check written down.
   `gijk check --dump-hir file.gijk` shows it. Using a value after it moved, a value that is not set on every path, and
   taking a part out of a value are errors (E0310 to E0314). Values end in reverse order on every way out of a block.
+- `src/verify/`: the memory rules of plan section 2.5. A program that breaks one of them is an error: E0301 (stored views), E0302
+  (regions and `from`), E0303 (exclusive access), E0304 (changes while something looks) and E0306 (regions given away). The
+  checker follows `check` in `proofs/Model.lean` case by case. The four programs of `proofs/Needed.lean` are rejected.
+- `from` can be left out when only one parameter can give the result its memory.
+- `tests/model_diff/`: gijk and the Lean model gave the same verdict on 100,000 generated programs on 25 December 2026. The
+  34,523 accepted ones ran with sanitizers and without a report. Every test run repeats this with 150 programs.
+- `src/verify/hir_sanity.cpp`: checks the memory rules and every drop once more just before C is written.
+- `tests/too_strict/`: safe programs that gijk rejects, each with the reason.
+- `inout` parameters are `restrict` in the C code.
 - `runtime/gijk_rt.h`: the C23 runtime in one header, with regions, `List`, `String`, `Map`, `Pool`, checked arithmetic and
   `gijk_trap`. Tested in C with clang and gcc under ASan and UBSan, compiled freestanding, and run as wasm32.
 - `gijk run file.gijk` and `gijk build file.gijk`: functions, structs, enums, `match`, `List`, `Map`, `Pool`, `String`, regions,
@@ -35,7 +48,7 @@ What works now. Updated after every step of the Gijk Master Plan v9.1.
   program with the Gijk file and line. `gijk build --emit-c` writes the C code.
 - `Error`: a general error type that takes in every other error, for `main` and scripts.
 - A function that calls itself without end stops the program with a message and the line of a function in the circle.
-- `tests/run/`: 51 programs with their output. Each one is compiled with clang and gcc, at `-O0` with sanitizers and at `-O3`.
+- `tests/run/`: 52 programs with their output. Each one is compiled with clang and gcc, at `-O0` with sanitizers and at `-O3`.
 - `docs/first-hour.md`: the first page for new users. The tests run its programs and compare what it shows.
 - `bench/parse.cpp`: measures lexing plus parsing of 100,000 generated lines on one core. Release builds took 30 to 52 ms
   (medians) on a shared cloud machine, an Intel Xeon at 2.3 GHz, with gcc 13 and clang 18 on 25 December 2026. The gate of
@@ -44,8 +57,9 @@ What works now. Updated after every step of the Gijk Master Plan v9.1.
 
 ## Does not work yet
 
-- **Memory safety.** The region checker is Phase 3. Until then, a view of a list that then grows, or a map that changes inside a
-  `for` over it, can read memory that is gone. `gijk run --sanitize` finds many of these cases while the program runs.
+- The comparison with the Lean model covers lists, views, regions and calls. Fields, maps, texts, `break`, early `return` and
+  errors are not in the model; they are only tested by hand.
+- `parallel` and async have no checks. They come in Phase 6.
 - A full stack stops the program with a message, but Windows does not get the place, and gcc not always. When the system
   gives a program a stack without a limit, there is no message.
 - Programs cannot read arguments or the keyboard, or turn text into numbers, yet. That is step 4.4.
@@ -54,7 +68,6 @@ What works now. Updated after every step of the Gijk Master Plan v9.1.
 - These parts of the language give E0205, "does not work in this version yet": closures, `parallel`, `comptime`, `contract`,
   `extern`, `any`, functions as types, every attribute, `Set`, `vec`, and the list functions that need closures.
 - `with` lists are read, but their content is not checked before Phase 6.
-- E0302 has its message and layout, but nothing reports it until the region checker in Phase 3.
 
 ## Build and test
 
@@ -64,7 +77,7 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-Expected last lines: `100% tests passed`, with 19 tests when clang and gcc are installed.
+Expected last lines: `100% tests passed`, with 23 tests when clang and gcc are installed.
 
 Speed, in a release build:
 
