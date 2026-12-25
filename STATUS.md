@@ -59,7 +59,7 @@ Lean; CI repeats the comparison with 150 of them on every system.
 - `@c_import("zlib.h")` with an `extern "C":` block: the functions, structs, enums, type names and simple constants of a C
   header (E0335 to E0343). Only `@trusted` functions can call C. `gijk audit file.gijk` lists these functions with their
   reasons, and what gijk leaves out of each header. The tests use math.h, zlib.h, sqlite3.h and `tests/c_import/shapes.h`.
-  gijk needs `-DGIJK_ENABLE_LIBCLANG=ON` for this. `docs/c-import.md` explains it. CI does not run these tests yet.
+  gijk needs `-DGIJK_ENABLE_LIBCLANG=ON` for this. `docs/c-import.md` explains it. CI runs these tests on Linux.
 - `tests/library/`: one library with every form of argument and result, used from C and C++, static and shared, with and
   without sanitizers. 16 broken rules must each stop the program with the right message.
 - `docs/first-hour.md`: the first page for new users. The tests run its programs and compare what it shows.
