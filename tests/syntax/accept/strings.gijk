@@ -1,0 +1,4 @@
+fn f():
+    let a = "Hello, {q("name") ?? "world"}, {{plain}} {xs.map(|x| {x})}"
+    let b = r"C:\{x}"
+    let c = "{ a }{b}"

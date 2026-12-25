@@ -163,7 +163,7 @@ void text() {
     CHECK_SAME(lexed("\"abc\nd"), "\"abc ; d ; !E0008");
     CHECK_SAME(lexed("\"abc\\\nd"), "\"abc\\ ; d ; !E0008");
     CHECK_SAME(lexed("\"a {b} c\nd"), "\"a { b } c ; d ; !E0008");
-    CHECK_SAME(lexed("print(\"{name\")\nd"), "print ( \"{ name \") tail ) ; d ; !E0010");
+    CHECK_SAME(lexed("print(\"{name\")\nd"), "print ( \"{ name ERROR tail ) ; d ; !E0010");
     CHECK_SAME(lexed("print(\"hi)\nd"), "print ( \"hi) ) ; d ; !E0008");
     CHECK_SAME(lexed("\"{a\n}\""), "\"{ a tail ; \" ; !E0010 !E0015 !E0008");
     CHECK_SAME(lexed("\"a {} b\""), "\"a { ERROR } b\" ; !E0011");

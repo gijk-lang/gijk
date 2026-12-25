@@ -1,0 +1,7 @@
+import std.fs
+
+pub fn main() -> void ! Error:
+    for file in try fs.glob("logs/*.txt"):
+        let text = try fs.read_text(file)
+        let errors = text.lines().filter(|l| l.contains("ERROR")).count()
+        print("{file.name()}: {errors}")

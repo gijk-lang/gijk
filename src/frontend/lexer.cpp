@@ -307,6 +307,23 @@ private:
         put_empty(Tok::BlockEnd);
     }
 
+    // Does the line that just ended start with a word that needs a block? The last token is its Newline.
+    bool begins_block() const {
+        if (last() != Tok::Newline || out_.tokens.size() < 2) return false;
+        std::size_t first = out_.tokens.size() - 1;
+        while (first > 0 && out_.tokens[first - 1].kind != Tok::Newline &&
+               out_.tokens[first - 1].kind != Tok::BlockStart && out_.tokens[first - 1].kind != Tok::BlockEnd)
+            --first;
+        if (out_.tokens[first].kind == Tok::KwPub) ++first;
+        switch (out_.tokens[first].kind) {
+        case Tok::KwFn: case Tok::KwStruct: case Tok::KwEnum: case Tok::KwContract: case Tok::KwIf: case Tok::KwElse:
+        case Tok::KwFor: case Tok::KwWhile: case Tok::KwMatch: case Tok::KwRegion: case Tok::KwParallel:
+            return true;
+        default:
+            return false;
+        }
+    }
+
     void end_blocks(std::uint32_t column) {
         const std::size_t before = indents_.size();
         while (column < indents_.back()) {
@@ -319,6 +336,15 @@ private:
             return;
         }
         if (forgiven_ == column) return; // the line above has the same mistake
+        if (indents_.size() == before && begins_block()) {
+            // "if x" without its ":". Go on as if it were there.
+            Token& end = out_.tokens.back();
+            diag_.report(msg("E0102"), span(end.start, end.start)).fix(span(end.start, end.start), ":");
+            end.kind = Tok::BlockStart;
+            note_style(end.start, true);
+            indents_.push_back(column);
+            return;
+        }
         forgiven_ = column;
         const std::string here = std::to_string(column), want = std::to_string(level);
         const Span spaces = span(at_ - std::min(at_, column), at_);
@@ -450,8 +476,12 @@ private:
                 ++at_;
             }
         }
-        put(first ? Tok::String : Tok::StringTail, start, at_);
         // Inside a value, the quote was probably meant to end the outer text, so point at its {.
+        if (values_open_ > 0 && first) {
+            put(Tok::Error, start, at_);
+            return unclosed_value();
+        }
+        put(first ? Tok::String : Tok::StringTail, start, at_);
         if (values_open_ > 0) return unclosed_value();
         diag_.report(msg("E0008"), span(text, text + 1));
         close_line();

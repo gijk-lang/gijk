@@ -1,0 +1,26 @@
+let LIMIT: i64 = 10_000 * 2
+
+fn f(a, b: i32, comptime n: usize) -> (i32, ?view [u8]) ! Error from a, b with IO.Net, Alloc:
+    let x = a + b * 2 - -a % 3 +% 1 -% 2 *% 3
+    let y = a << 2 >> 1 & b | a ^ ~b
+    let z = not a and b or a == b
+    let r = xs[..n].len + xs[a..].len + xs[..].len + xs[a..b].len
+    let t = (a, b,)
+    let u = (a)
+    let v = [1, 2.5e3, 0xFF, 0b1010,]
+    let w = P.{ x: 1, y: .{ z: 2 } }
+    let e = [] using outer
+    let h = f() ?? return none
+    for i in xs:
+        let q = g(i) ?? continue
+        let s = g(i) ?? break
+        let p = (g(i) ?? return)
+    let k = parse<List<List<Order>>>(text) catch |e| 0 ?? 1 using r
+    let m = Vec<8, f32>.new()
+    let c = |a, b: i32| a + b
+    let d = || 1
+    x <<= 1
+    x >>= 1
+    x +%= 1
+    (a, b) = (b, a)
+    view x
