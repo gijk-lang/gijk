@@ -62,15 +62,11 @@ Choices where the SPEC says nothing:
 
 These follow from the grammar, and may surprise:
 
-- `not a == b` means `(not a) == b`. In Python it means `not (a == b)`. This needs a decision, see below.
 - In a list of parameters, `fn(A) with IO, b: T` reads `b` as a second effect. Put such a parameter last.
 - An attribute cannot stand before a field or a function inside a struct.
 
-**Open questions for the maintainer** (the grammar is followed until they are answered):
-
-1. Should `not a == b` be an error that asks for `( )`? For a type like `bool` both readings compile, and the result differs
-   from Python without a message.
-2. Should functions inside a struct accept attributes, such as `@receipt`?
+**Open question for the maintainer** (the grammar is followed until it is answered): should functions inside a struct accept
+attributes, such as `@receipt`?
 
 `tools/gijk_parse.py` still differed from the grammar in SPEC 3.1, so it was corrected again:
 
@@ -80,6 +76,32 @@ These follow from the grammar, and may surprise:
 - It rejected `List<i32>` as a value on its own, and `?? return` before a closing bracket.
 - It now checks that enum cases start with a capital letter and that names bound by a pattern start with a small one.
 - Code that is nested too deeply for Python counts as rejected.
+
+## Step 1.4: Formatter and speed
+
+Decided by the maintainer on 25 December 2026, and newer than plan v9.1:
+
+- **`not` before a comparison needs `( )`** (E0128). The grammar reads `not a == b` as `(not a) == b`, Python as
+  `not (a == b)`. The same holds for `!=`, `<`, `<=`, `>` and `>=`. The grammar itself did not change. `SPEC.md` 3.2 and
+  `tools/gijk_parse.py` have the rule too.
+
+Choices where the plan says nothing:
+
+| Decision | Reason |
+| :--- | :--- |
+| `gijk fmt` keeps the line breaks inside a statement and does not split long lines. | The plan asks for blocks, indentation, blank lines and comments. Where to split a long line is a matter of taste. |
+| Up to one blank line between statements is kept. | Blank lines group code, but two say no more than one. |
+| Imports, constants and `extern` functions without a body may follow each other without a blank line. | The plan's own examples do this with imports. Everything else gets exactly one. |
+| Every attribute gets its own line, and there are two spaces before a `//` at the end of a line. | One layout for all files. |
+| Blocks inside `( )`, `[ ]`, `.{ }` and texts stay `{ }`, and so does a block that has something after it on its line. | SPEC 3.2 allows only `{ }` there. |
+| In rare code, such as `if match a { ... } { ... }`, one block cannot be written with `:`. Then the whole file stays `{ }`. | SPEC 3.2 allows one style per file, and adding `( )` would change the tree. |
+| In a `:` file, the column of a comment decides which block it belongs to. | Nothing else tells whether a comment ends one block or starts the next line. |
+| `gijk fmt` reads its own result again. If the tree or a comment differs, it leaves the file alone and reports E0901. | A mistake in the formatter must never damage a program. |
+| A file with errors is not changed. Windows line ends stay as they are. | Formatting should be safe to run at any time. |
+| Without a file name, `gijk fmt` takes every `.gijk` file in this folder and below, except in folders that start with `.`. | As in other languages. |
+| Errors in a command point at the command line, as errors in code point at the code. | All errors go through one engine and look the same. |
+| Exit codes: 0 fine, 1 errors or files that would change, 2 wrong use. | Scripts and CI can tell them apart. |
+| E0127: `none -> return x` gets its own message. | The grammar allows only a value after `->`, and `return` there is an easy mistake. |
 
 ## Later
 

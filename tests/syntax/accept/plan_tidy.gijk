@@ -1,0 +1,7 @@
+fn tidy(orders: inout List<Order>):
+    orders.swap(0, 1)
+    orders.with_two(0, 1, |a: inout Order, b: inout Order| {
+        a.cents += b.cents
+        b.cents = 0
+    })
+    orders.retain(|o| o.cents > 0)

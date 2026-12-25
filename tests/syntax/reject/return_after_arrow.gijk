@@ -1,0 +1,5 @@
+fn f(x: ?i32) -> i32:
+    match x:
+        none -> return 0
+        n -> g(n)
+    return 1

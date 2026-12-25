@@ -821,6 +821,8 @@ private:
         const NodeIdx patterns = finish(NodeKind::Patterns, start, mark);
         const NodeIdx guard = eat(Tok::KwIf) ? expression() : kNoNode;
         if (eat(Tok::Arrow)) {
+            if (at_any({Tok::KwReturn, Tok::KwBreak, Tok::KwContinue, Tok::KwLet, Tok::KwVar}))
+                fail(msg("E0127"), span_of(cur()), {std::string(text_of(cur()))});
             const NodeIdx value = expression();
             return ended(node(NodeKind::Arm, start, {patterns, guard, value}));
         }
@@ -941,6 +943,7 @@ private:
                 const Waiting w = waiting_.back();
                 waiting_.pop_back();
                 compared = w.level == kComparison;
+                if (compared) not_before_comparison(w.left);
                 start = w.start;
                 value = w.op == Tok::DotDot ? node(NodeKind::Range, start, {w.left, value})
                                             : node(NodeKind::Binary, start, {w.left, value}, static_cast<std::uint32_t>(w.op));
@@ -961,6 +964,19 @@ private:
             start = cur().start;
             value = unary();
         }
+    }
+
+    // "not a == b" is (not a) == b here and not (a == b) in Python, so neither is allowed without ( ).
+    void not_before_comparison(NodeIdx left) {
+        const std::uint32_t start = ast_.span(left).start, end = end_of_last();
+        while (ast_.kind(left) == NodeKind::Binary || ast_.kind(left) == NodeKind::Range || ast_.kind(left) == NodeKind::Unary) {
+            if (ast_.kind(left) == NodeKind::Unary && ast_.op(left) == Tok::KwNot) break;
+            left = ast_.child(left, 0);
+        }
+        if (ast_.kind(left) != NodeKind::Unary || text_[ast_.span(left).start] == '!') return; // "!" has its own message
+        const std::uint32_t inner = ast_.span(ast_.child(left, 0)).start;
+        if (Diagnostic* d = mistake(msg("E0128"), {file_, start, end}))
+            d->fix({file_, inner, inner}, "(").fix({file_, end, end}, ")");
     }
 
     // "&&" and "||" from other languages. The first half was just read.
