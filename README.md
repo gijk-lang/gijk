@@ -59,13 +59,14 @@ no sale: OrderError.Missing(name: "cup")
 
 The core of the memory rules has a [machine-checked proof](proofs/). The compiler itself is tested against it, not proved.
 
-**This is an early version**, and the library is small. Please don't use it for anything important. [STATUS.md](STATUS.md) lists what works and what does not.
+**This is version 0.1.0-dev, before the first release.** The library is small, and the language can still change. Please don't use it
+for anything important. [STATUS.md](STATUS.md) lists what works and what does not.
 
 ## Install
 
 Gijk needs a C compiler, clang 18 or gcc 13 or newer. When it finds none, it tells you what to type on your system.
 
-There is no release yet, so build it from the source. You need CMake and a C++20 compiler. On Ubuntu:
+There is no release yet. Version 0.1 comes in the last phase, after new users have tried Gijk. Until then, build it from the source. You need CMake and a C++20 compiler. On Ubuntu:
 
 ```
 sudo apt install git cmake ninja-build clang

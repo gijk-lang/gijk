@@ -35,23 +35,27 @@ All checks of Gijk were on.
 
 | What | C | Gijk | Better |
 | --- | --- | --- | --- |
-| Tests of darkhttpd, unchanged but for one group (see below) | pass | pass | same |
+| Tests of darkhttpd | pass | pass | same |
 | 1,000,000 random requests, both parsers | | no difference | same |
+| 25 hours of fuzzing on 5 machines | | no difference, no memory error | same |
 | Small request, for each one | 475 ns (466 to 568) | 249 ns (247 to 254) | Gijk |
+| The same on a machine of GitHub | 222 ns (208 to 242) | 143 ns (131 to 161) | Gijk |
 | Request of a browser, 578 bytes | 2,046 ns (2,034 to 2,078) | 2,333 ns (2,302 to 2,381) | **C** |
+| The same on a machine of GitHub | 1,232 ns (1,207 to 1,258) | 1,153 ns (1,127 to 1,189) | Gijk |
 | Size of the server, after `strip` | 52,192 bytes | 60,408 bytes | **C** |
 | Memory that starts as zero (`.bss`) | 400 bytes | 66,336 bytes | **C** |
 | Lines of code, without comments and empty lines | 199 | 252, and 43 of C glue | **C** |
 
-- **Tests.** 19 of 20 groups, with 189 tests over the network, built with ASan and UBSan. The last group binds to an IPv6 address. That
-  machine has no IPv6, so this group was left out there, for both versions. The workflow `Case study` on GitHub runs all of them.
+- **Tests.** All 20 groups, with 189 tests over the network, built with ASan and UBSan. This is from the workflow `Case study` on GitHub.
+  The cloud machine has no IPv6, so there the one group that needs it was left out for both versions.
 - **Speed.** Medians of 31 rounds with 20,000 requests each. The time includes the memory that the server takes and gives back for
   each request, which is the same for both. Next to the network and the files, the difference is far too small to notice.
-- **Fuzzing.** libFuzzer changes requests and stops at the first one that the two parsers read differently, or that uses memory wrongly.
-  A first run read 32 million requests in 17 minutes and
-  found nothing, before the machine stopped it. The 24 hours that the plan asks for **have not run yet**.
-  They will be 5 machines of GitHub with 5 hours each and different seeds, together 25 hours, and not one machine for a whole day. Their
-  result comes here.
+  The two machines do not agree on the request of a browser, so the parsers are about equal there.
+- **Fuzzing.** libFuzzer changes requests and stops at the first one that the two parsers read differently, or that uses memory
+  wrongly. On 25 December 2026, 5 Linux machines of GitHub ran for 5 hours each, with different seeds: together 25 hours and
+  4,372,508,494 requests, and not one machine for a whole day. **They found nothing**: no difference, and no memory error reported by
+  ASan and UBSan. [The run](https://github.com/gijk-lang/gijk/actions/runs/51812868220) has the logs. Fuzzing can find
+  mistakes, but never show that there are none.
 
 ## What Gijk was good for
 

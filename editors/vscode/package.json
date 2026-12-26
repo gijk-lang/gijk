@@ -3,6 +3,7 @@
   "displayName": "Gijk",
   "description": "Mistakes, fixes, types and formatting for the Gijk language",
   "version": "0.1.0",
+  "preview": true,
   "publisher": "gijk-lang",
   "license": "Apache-2.0 WITH LLVM-exception",
   "repository": { "type": "git", "url": "https://github.com/gijk-lang/gijk" },

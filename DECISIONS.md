@@ -1,6 +1,7 @@
 # Decisions
 
-Choices that the Gijk Master Plan v9.1 did not settle. The plan wins where they differ.
+Choices that the Gijk Master Plan v9.1 did not settle. The plan wins where they differ. Its text of 25 December 2026, after Phase 4,
+has taken in the decisions of Phases 1 to 4 that say "newer than plan v9.1".
 
 ## Step 1.1: Foundation
 
@@ -298,7 +299,8 @@ can be given away.
 | A release has one program for each system, and a person publishes the draft that CI makes. | A release cannot be taken back. |
 | The programs for Linux are built on Ubuntu 22.04. The one for macOS works on both kinds of Mac. | They run on every system that is not older. |
 | Install scripts change nothing outside the folder of the user, need no `sudo`, and check the checksum. | A page that says `curl ... \| sh` asks for a lot of trust. |
-| The version is 0.1.0. | It is the version of this phase. |
+| The version is 0.1.0-dev until v0.1 is released in step 8.4. The release workflow refuses a tag such as `v0.1.0` while `-dev` is in `CMakeLists.txt`. | Nobody can mistake it for the release, or release it by accident. |
+| The extension for VS Code and the Tree-sitter grammar keep the plain number 0.1.0. The extension is marked as a preview. | VS Code accepts only three numbers as a version. |
 
 ## Step 4.4: Input, numbers, time, random
 
@@ -379,6 +381,16 @@ The tests found an older mistake: a list of a simple enum, such as `[Color.Red]`
 | The beginner test records minutes, error numbers and own notes, in a file that the person reads and sends. | The plan asks for a script that records nothing personal. |
 | Gijk explains five more habits from Python: `f"..."`, `{}`, `str(x)`, `input()` and `split()[0]`. | Preparing the beginner test showed messages that did not help there. The grammar did not change. |
 
+## Gate 4: two checks move to step 8.4
+
+| Decision | Reason |
+| --- | --- |
+| The two checks that need people move to step 8.4, together with v0.1: a new user who follows only the README, and 5 Python users for the beginner test. Rahmatulloh decided this on 25 December 2026. | Rahmatulloh does not want to spend time on finding people before that. |
+| Gate 4 is now only its technical parts, and the two checks belong to Gate 8. **Nobody has done them yet**, and nothing may say that they passed. | A check that nobody has done is not a check that passed. |
+| Phase 5 may start when the 24 hours of fuzzing are clean. | The technical parts of the gate do not depend on people. |
+| Phases 5 to 7 have no version number. | There is no public release before step 8.4. |
+| v0.1 is not released or announced before both checks have passed. Until then Gijk is called "Python-like", and not "as easy as Python". | Section 2.2 of the plan asks for the test with real people before v0.1. |
+
 ## Later
 
 - For editors: names that complete while you type, and all uses of a name.
@@ -386,13 +398,13 @@ The tests found an older mistake: a list of a simple enum, such as `[Color.Red]`
 - For C code: objects of Gijk that C keeps without looking inside, such as a `Map`, and the text of an error.
 - The Lean model has no struct fields, maps, texts, `break` or early `return`; step 3.3 tests them only by hand. Rahmatulloh
   agreed on 25 December 2026 to close this in two steps:
-  - Step 4.7, before v0.1 (done): at least 10,000 random programs with these parts and with errors, run with the memory sanitizer.
+  - Step 4.7 (done): at least 10,000 random programs with these parts and with errors, run with the memory sanitizer.
   - Step 8.3, before v1.0: the Lean proof for the same parts, errors included.
 - New in the plan, all as library functions of SPEC 3.5: input, numbers, time and random (step 4.4), files, lists, text and
   sets (4.5), `gijk test` (4.6), scripts and project tools (5.6), and debugging in VS Code (5.7). The replacement of a C parser is now step 4.8.
 - Look again at attributes on functions inside a struct if real code, such as the standard library, shows that the extra
   function is awkward.
-- A small type in `std` for a piece of a text: its start and end as plain numbers, which a struct may store, and which become a
+- For step 5.3: a small type in `std` for a piece of a text: its start and end as plain numbers, which a struct may store, and which become a
   view again together with the text they belong to. Only a library type, with no new grammar and no change to E0301. Rahmatulloh
   agreed on 25 December 2026 to note it. The darkhttpd parser of step 4.8 had to write such a type itself, `Part`, for every
   piece of a request; there it is a piece of bytes, so the type should work for `view [u8]` too.
@@ -400,8 +412,8 @@ The tests found an older mistake: a list of a simple enum, such as `[Color.Red]`
   C on speed, size, and how easily users can install it. TLS reads what strangers send, so a memory mistake there is dangerous.
   Rahmatulloh agreed on 25 December 2026 to note it.
 - Colours in terminal output.
-- From the case study of step 4.8: `text.bytes()`, which gives a `view [u8]` of a text, and constants that are lists. The first is a
-  library function. Both need Rahmatulloh's decision on when they come.
+- For step 5.3, from the case study of step 4.8: `text.bytes()`, which gives a `view [u8]` of a text, and constants that are lists. The first is a
+  library function. Rahmatulloh decided on 25 December 2026 that both come in that step.
 - Warn about invisible characters that reorder text in comments and strings.
 - After 1.0: a Gijk library for building web pages, with no new grammar. Look at it again if browsers give WebAssembly direct
   access to the page. Until then the page stays in HTML and JavaScript, and Gijk does the heavy work through WebAssembly,

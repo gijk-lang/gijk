@@ -94,7 +94,7 @@ def main():
                 code, out, err = run(folder, "run", f"--cc={fake}", "good.gijk")
                 check(name + " C compiler", (code, out, want in err.splitlines()[0], "= help: install " in err), (1, "", True, True))
         code, out, err = run(folder, "--version")
-        check("--version", (code, re.fullmatch(r"gijk \d+\.\d+\.\d+\n", out) is not None, err), (0, True, ""))
+        check("--version", (code, re.fullmatch(r"gijk \d+\.\d+\.\d+(-dev)?\n", out) is not None, err), (0, True, ""))
         code, out, err = run(folder, "build", "good.gijk", "-o")
         check("-o without a name", (code, out, err.splitlines()[0]), (2, "", "error[E0910]: `-o` needs a name after it"))
         code, out, err = run(folder, "run", "a.gijk")

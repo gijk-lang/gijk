@@ -88,7 +88,7 @@ add_executable(gijk-lsp src/lsp/main.cpp)
 target_link_libraries(gijk-lsp PRIVATE gijk_lsp_server)
 
 add_executable(gijk src/cli/main.cpp)
-target_compile_definitions(gijk PRIVATE GIJK_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(gijk PRIVATE GIJK_VERSION="${PROJECT_VERSION}-dev") # without "-dev" only for a release: step 8.4 of the plan
 target_link_libraries(gijk PRIVATE gijk_fmt gijk_codegen gijk_cimport gijk_driver)
 
 add_executable(bench_parse EXCLUDE_FROM_ALL bench/parse.cpp)

@@ -1,9 +1,10 @@
 # The beginner test
 
-Is Gijk easy for people who know Python? Only people can answer that. Before v0.1, at least 5 people who know Python but not Gijk get
+Is Gijk easy for people who know Python? Only people can answer that. Before v0.1 is released, at least 5 people who know Python but not Gijk get
 [a task](../beginner-test/TASK.md) and one hour. At least 4 of them must finish.
 
-**Result so far: nobody has taken the test yet.** Until it has passed, Gijk is called "Python-like", and never "as easy as Python".
+**Result so far: nobody has taken the test yet.** It takes place in step 8.4 of the plan, before v0.1 is
+released or announced. Until it has passed, Gijk is called "Python-like", and never "as easy as Python".
 
 ## For the person who runs the test
 
